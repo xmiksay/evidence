@@ -27,7 +27,7 @@ const route = useRoute()
 const router = useRouter()
 
 const isNew = computed(() => route.params.id === 'new')
-const id = computed(() => (isNew.value ? null : Number(route.params.id)))
+const id = computed(() => (isNew.value ? null : String(route.params.id)))
 
 const current = ref<Template | null>(null)
 const name = ref('')
@@ -80,7 +80,7 @@ onMounted(async () => {
     if (id.value) fill(await api.templates.get(id.value))
     const stored = (() => {
       try {
-        return Number(localStorage.getItem('evidence.previewDevice')) || null
+        return localStorage.getItem('evidence.previewDevice') || null
       } catch {
         return null
       }

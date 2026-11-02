@@ -2,6 +2,9 @@
 
 // ---------- types ----------
 
+/** Entity id: a UUID (v7) string. */
+export type Id = string
+
 export type Role = 'viewer' | 'editor' | 'admin'
 export type SessionState = 'authenticated' | 'mfa_required' | 'mfa_setup_required'
 export type MfaMethod = 'totp' | 'webauthn'
@@ -12,7 +15,7 @@ export interface NamespaceInfo {
 }
 
 export interface SessionUser {
-  id: number
+  id: Id
   username: string
   display_name: string
   email: string
@@ -33,7 +36,7 @@ export interface AuthConfig {
 }
 
 export interface Passkey {
-  id: number
+  id: Id
   name: string
   created_at: string
   last_used_at: string | null
@@ -50,7 +53,7 @@ export type TokenScope = 'read' | 'write'
 
 /** Personal access token (Bearer auth for /api and /mcp). */
 export interface Token {
-  id: number
+  id: Id
   name: string
   scope: TokenScope
   /** Visible start of the secret, e.g. "evd_ab12cd". */
@@ -61,7 +64,7 @@ export interface Token {
 }
 
 export interface TokenWithUser extends Token {
-  user: { id: number; username: string }
+  user: { id: Id; username: string }
 }
 
 export interface TokenCreate {
@@ -77,7 +80,7 @@ export interface TotpSetup {
 }
 
 export interface CustomerRef {
-  id: number
+  id: Id
   code: string
   name: string
 }
@@ -99,7 +102,7 @@ export interface Customer extends CustomerRef {
 export type CustomerWrite = Omit<Customer, 'id' | 'device_count' | 'created_at' | 'updated_at'>
 
 export interface TagRef {
-  id: number
+  id: Id
   name: string
   color: string
 }
@@ -117,7 +120,7 @@ export interface CounterValue {
 }
 
 export interface Counter {
-  id: number
+  id: Id
   name: string
   reset_yearly: boolean
   reset_per_customer: boolean
@@ -137,7 +140,7 @@ export type TemplateFormat = 'svg' | 'html'
 export type LabelPdfLayout = 'sheet' | 'labels'
 
 export interface Template {
-  id: number
+  id: Id
   name: string
   format: TemplateFormat
   body: string
@@ -164,26 +167,26 @@ export interface ParamDef {
 }
 
 export interface DeviceType {
-  id: number
+  id: Id
   code: string
   name: string
   description: string
   /** Pattern of device numbers, e.g. `A{YYYY}{seq:03}`. */
   number_pattern: string
-  counter_id: number
+  counter_id: Id
   counter: CounterRef
   /** Derived from the pattern and the counter (read-only). */
   requires_customer: boolean
   params: ParamDef[]
-  allowed_parent_type_ids: number[]
-  template_ids: number[]
-  default_template_id: number | null
+  allowed_parent_type_ids: Id[]
+  template_ids: Id[]
+  default_template_id: Id | null
   created_at: string
   updated_at: string
 }
 
 export interface CounterRef {
-  id: number
+  id: Id
   name: string
   reset_yearly: boolean
   reset_per_customer: boolean
@@ -194,26 +197,26 @@ export type DeviceTypeWrite = Omit<
   'id' | 'counter_id' | 'counter' | 'requires_customer' | 'created_at' | 'updated_at'
 > & {
   /** null = a new counter named after the type, with the resets below. */
-  counter_id: number | null
+  counter_id: Id | null
   counter_reset_yearly?: boolean
   counter_reset_per_customer?: boolean
 }
 
 export interface TypeRef {
-  id: number
+  id: Id
   code: string
   name: string
 }
 
 export interface DeviceRef {
-  id: number
+  id: Id
   number: string
   description: string
   device_type: TypeRef
 }
 
 export interface Device {
-  id: number
+  id: Id
   number: string
   device_type: TypeRef
   parent: DeviceRef | null
@@ -230,30 +233,30 @@ export interface Device {
 }
 
 export interface DeviceCreate {
-  device_type_id: number
-  parent_id?: number | null
+  device_type_id: Id
+  parent_id?: Id | null
   /** Omitted = inherit the parent's customer, null = none. */
-  customer_id?: number | null
-  tag_ids?: number[]
+  customer_id?: Id | null
+  tag_ids?: Id[]
   description: string
   params: Record<string, ParamValue>
 }
 
 export interface DeviceUpdate {
-  parent_id: number | null
-  customer_id: number | null
+  parent_id: Id | null
+  customer_id: Id | null
   /** Omitted = keep. */
-  tag_ids?: number[]
+  tag_ids?: Id[]
   description: string
   params: Record<string, ParamValue>
 }
 
 export interface DeviceQuery {
   q?: string
-  type_id?: number | null
-  parent_id?: number | null
-  customer_id?: number | null
-  tag_id?: number | null
+  type_id?: Id | null
+  parent_id?: Id | null
+  customer_id?: Id | null
+  tag_id?: Id | null
   root?: boolean
   page?: number
   per_page?: number
@@ -263,7 +266,7 @@ export interface DeviceQuery {
 export type DeviceFilter = Omit<DeviceQuery, 'page' | 'per_page'>
 
 /** Devices to make labels for: explicit ids, or all matching the list filters (max. 1000). */
-export type LabelTarget = { device_ids: number[] } | { filter: DeviceFilter }
+export type LabelTarget = { device_ids: Id[] } | { filter: DeviceFilter }
 
 export interface Page<T> {
   items: T[]
@@ -271,12 +274,12 @@ export interface Page<T> {
 }
 
 export interface Attachment {
-  id: number
-  device_id: number
+  id: Id
+  device_id: Id
   /** null = attached to the device itself. */
-  comment_id: number | null
+  comment_id: Id | null
   /** null for the CLI or a deleted user. */
-  user_id: number | null
+  user_id: Id | null
   author: string
   file_name: string
   content_type: string
@@ -288,9 +291,9 @@ export interface Attachment {
 }
 
 export interface Comment {
-  id: number
-  device_id: number
-  user_id: number | null
+  id: Id
+  device_id: Id
+  user_id: Id | null
   author: string
   /** Markdown. */
   body: string
@@ -300,9 +303,9 @@ export interface Comment {
 }
 
 export interface AuditEntry {
-  id: number
+  id: Id
   entity: string
-  entity_id: number
+  entity_id: Id
   action: 'create' | 'update' | 'delete'
   actor: string
   before: unknown
@@ -319,13 +322,13 @@ export interface Settings {
 }
 
 export interface UserIdentity {
-  idp_id: number
+  idp_id: Id
   idp_slug: string
   subject: string
 }
 
 export interface User {
-  id: number
+  id: Id
   username: string
   email: string
   display_name: string
@@ -348,7 +351,7 @@ export interface UserWrite {
 }
 
 export interface Idp {
-  id: number
+  id: Id
   slug: string
   name: string
   issuer_url: string
@@ -547,10 +550,10 @@ export const account = {
   webauthnRegisterStart: (name: string) =>
     post<{ publicKey: Record<string, unknown> }>('/api/account/webauthn/register/start', { name }),
   webauthnRegisterFinish: (credential: unknown) => post<Passkey>('/api/account/webauthn/register/finish', credential),
-  webauthnDelete: (id: number) => del(`/api/account/webauthn/${id}`),
+  webauthnDelete: (id: Id) => del(`/api/account/webauthn/${id}`),
   tokens: () => get<Token[]>('/api/account/tokens'),
   createToken: (b: TokenCreate) => post<{ token: Token; secret: string }>('/api/account/tokens', b),
-  deleteToken: (id: number) => del(`/api/account/tokens/${id}`),
+  deleteToken: (id: Id) => del(`/api/account/tokens/${id}`),
 }
 
 const base = '/api'
@@ -559,39 +562,39 @@ const base = '/api'
 export const api = {
   counters: {
     list: () => get<Counter[]>(`${base}/counters`),
-    get: (id: number) => get<Counter>(`${base}/counters/${id}`),
+    get: (id: Id) => get<Counter>(`${base}/counters/${id}`),
     create: (b: CounterWrite) => post<Counter>(`${base}/counters`, b),
-    update: (id: number, b: CounterWrite) => put<Counter>(`${base}/counters/${id}`, b),
-    remove: (id: number) => del(`${base}/counters/${id}`),
+    update: (id: Id, b: CounterWrite) => put<Counter>(`${base}/counters/${id}`, b),
+    remove: (id: Id) => del(`${base}/counters/${id}`),
     /** Next number of `pattern` on the counter (nothing is consumed). */
-    preview: (id: number, pattern: string, customerId?: number | null) =>
+    preview: (id: Id, pattern: string, customerId?: Id | null) =>
       get<{ next: string }>(withQuery(`${base}/counters/${id}/preview`, { pattern, customer_id: customerId })),
   },
   customers: {
     list: (q: { q?: string; active?: boolean } = {}) => get<Customer[]>(withQuery(`${base}/customers`, q)),
-    get: (id: number) => get<Customer>(`${base}/customers/${id}`),
+    get: (id: Id) => get<Customer>(`${base}/customers/${id}`),
     create: (b: CustomerWrite) => post<Customer>(`${base}/customers`, b),
-    update: (id: number, b: CustomerWrite) => put<Customer>(`${base}/customers/${id}`, b),
-    remove: (id: number) => del(`${base}/customers/${id}`),
+    update: (id: Id, b: CustomerWrite) => put<Customer>(`${base}/customers/${id}`, b),
+    remove: (id: Id) => del(`${base}/customers/${id}`),
   },
   tags: {
     list: () => get<Tag[]>(`${base}/tags`),
-    get: (id: number) => get<Tag>(`${base}/tags/${id}`),
+    get: (id: Id) => get<Tag>(`${base}/tags/${id}`),
     create: (b: { name: string; color: string }) => post<Tag>(`${base}/tags`, b),
-    update: (id: number, b: { name: string; color: string }) => put<Tag>(`${base}/tags/${id}`, b),
-    remove: (id: number) => del(`${base}/tags/${id}`),
+    update: (id: Id, b: { name: string; color: string }) => put<Tag>(`${base}/tags/${id}`, b),
+    remove: (id: Id) => del(`${base}/tags/${id}`),
   },
   templates: {
     list: () => get<Template[]>(`${base}/templates`),
-    get: (id: number) => get<Template>(`${base}/templates/${id}`),
+    get: (id: Id) => get<Template>(`${base}/templates/${id}`),
     create: (b: TemplateWrite) => post<Template>(`${base}/templates`, b),
-    update: (id: number, b: TemplateWrite) => put<Template>(`${base}/templates/${id}`, b),
-    remove: (id: number) => del(`${base}/templates/${id}`),
+    update: (id: Id, b: TemplateWrite) => put<Template>(`${base}/templates/${id}`, b),
+    remove: (id: Id) => del(`${base}/templates/${id}`),
     /** Without `device_id` the template is rendered with sample data. */
     preview: (b: {
       format: TemplateFormat
       body: string
-      device_id?: number | null
+      device_id?: Id | null
       width_mm?: number | null
       height_mm?: number | null
     }) =>
@@ -599,36 +602,36 @@ export const api = {
   },
   types: {
     list: () => get<DeviceType[]>(`${base}/device-types`),
-    get: (id: number) => get<DeviceType>(`${base}/device-types/${id}`),
+    get: (id: Id) => get<DeviceType>(`${base}/device-types/${id}`),
     create: (b: DeviceTypeWrite) => post<DeviceType>(`${base}/device-types`, b),
-    update: (id: number, b: DeviceTypeWrite) => put<DeviceType>(`${base}/device-types/${id}`, b),
-    remove: (id: number) => del(`${base}/device-types/${id}`),
-    nextNumber: (id: number, customerId?: number | null) =>
+    update: (id: Id, b: DeviceTypeWrite) => put<DeviceType>(`${base}/device-types/${id}`, b),
+    remove: (id: Id) => del(`${base}/device-types/${id}`),
+    nextNumber: (id: Id, customerId?: Id | null) =>
       get<{ next: string }>(withQuery(`${base}/device-types/${id}/next-number`, { customer_id: customerId })),
   },
   devices: {
     list: (q: DeviceQuery) => get<Page<Device>>(withQuery(`${base}/devices`, { ...q })),
-    get: (id: number) => get<Device>(`${base}/devices/${id}`),
+    get: (id: Id) => get<Device>(`${base}/devices/${id}`),
     create: (b: DeviceCreate) => post<Device>(`${base}/devices`, b),
-    update: (id: number, b: DeviceUpdate) => put<Device>(`${base}/devices/${id}`, b),
-    remove: (id: number) => del(`${base}/devices/${id}`),
-    parentCandidates: (typeId: number, deviceId: number | null, q: string) =>
+    update: (id: Id, b: DeviceUpdate) => put<Device>(`${base}/devices/${id}`, b),
+    remove: (id: Id) => del(`${base}/devices/${id}`),
+    parentCandidates: (typeId: Id, deviceId: Id | null, q: string) =>
       get<DeviceRef[]>(
         withQuery(`${base}/devices/parent-candidates`, { type_id: typeId, device_id: deviceId, q }),
       ),
-    labelUrl: (id: number, templateId?: number | null) =>
+    labelUrl: (id: Id, templateId?: Id | null) =>
       withQuery(`${base}/devices/${id}/label`, { template_id: templateId }),
-    graphSvgUrl: (id: number, scope: 'subtree' | 'tree') => withQuery(`${base}/devices/${id}/graph.svg`, { scope }),
-    graphMmdUrl: (id: number, scope: 'subtree' | 'tree') => withQuery(`${base}/devices/${id}/graph.mmd`, { scope }),
-    audit: (id: number) => get<AuditEntry[]>(`${base}/devices/${id}/audit`),
+    graphSvgUrl: (id: Id, scope: 'subtree' | 'tree') => withQuery(`${base}/devices/${id}/graph.svg`, { scope }),
+    graphMmdUrl: (id: Id, scope: 'subtree' | 'tree') => withQuery(`${base}/devices/${id}/graph.mmd`, { scope }),
+    audit: (id: Id) => get<AuditEntry[]>(`${base}/devices/${id}/audit`),
     /** Devices matching the list filters as CSV (`excel`: semicolons + BOM). */
     exportCsv: (q: DeviceFilter, excel: boolean) =>
       file('GET', withQuery(`${base}/devices/export.csv`, { ...q, excel: excel || undefined })),
-    comments: (id: number) => get<Comment[]>(`${base}/devices/${id}/comments`),
-    addComment: (id: number, body: string) => post<Comment>(`${base}/devices/${id}/comments`, { body }),
+    comments: (id: Id) => get<Comment[]>(`${base}/devices/${id}/comments`),
+    addComment: (id: Id, body: string) => post<Comment>(`${base}/devices/${id}/comments`, { body }),
     /** All attachments of the device, including those of its comments. */
-    attachments: (id: number) => get<Attachment[]>(`${base}/devices/${id}/attachments`),
-    upload: (id: number, files: File[], commentId?: number | null) => {
+    attachments: (id: Id) => get<Attachment[]>(`${base}/devices/${id}/attachments`),
+    upload: (id: Id, files: File[], commentId?: Id | null) => {
       const fd = new FormData()
       if (commentId) fd.append('comment_id', String(commentId))
       for (const f of files) fd.append('file', f, f.name)
@@ -636,23 +639,23 @@ export const api = {
     },
   },
   comments: {
-    update: (id: number, body: string) => put<Comment>(`${base}/comments/${id}`, { body }),
+    update: (id: Id, body: string) => put<Comment>(`${base}/comments/${id}`, { body }),
     /** Deletes the comment together with its attachments. */
-    remove: (id: number) => del(`${base}/comments/${id}`),
+    remove: (id: Id) => del(`${base}/comments/${id}`),
   },
   attachments: {
-    remove: (id: number) => del(`${base}/attachments/${id}`),
+    remove: (id: Id) => del(`${base}/attachments/${id}`),
   },
   /** Printable HTML sheet. */
-  labels: (target: LabelTarget, templateId?: number | null) =>
+  labels: (target: LabelTarget, templateId?: Id | null) =>
     text('POST', `${base}/labels`, { ...target, template_id: templateId ?? undefined }),
   /** Labels as SVG/HTML + PNG for label printers, zipped. */
-  labelsZip: (target: LabelTarget, templateId?: number | null, dpi?: number) =>
+  labelsZip: (target: LabelTarget, templateId?: Id | null, dpi?: number) =>
     file('POST', `${base}/labels/zip`, { ...target, template_id: templateId ?? undefined, dpi }),
   /** Labels as PDF: `sheet` = A4 with boxes, `labels` = one label per page. */
-  labelsPdf: (target: LabelTarget, templateId: number | null | undefined, layout: LabelPdfLayout) =>
+  labelsPdf: (target: LabelTarget, templateId: Id | null | undefined, layout: LabelPdfLayout) =>
     file('POST', `${base}/labels/pdf`, { ...target, template_id: templateId ?? undefined, layout }),
-  audit: (q: { entity?: string; entity_id?: number | null; limit?: number }) =>
+  audit: (q: { entity?: string; entity_id?: Id | null; limit?: number }) =>
     get<AuditEntry[]>(withQuery(`${base}/audit`, q)),
   settings: {
     get: () => get<Settings>(`${base}/settings`),
@@ -660,22 +663,22 @@ export const api = {
   },
   users: {
     list: () => get<User[]>(`${base}/users`),
-    get: (id: number) => get<User>(`${base}/users/${id}`),
+    get: (id: Id) => get<User>(`${base}/users/${id}`),
     create: (b: UserWrite) => post<User>(`${base}/users`, b),
-    update: (id: number, b: UserWrite) => put<User>(`${base}/users/${id}`, b),
-    remove: (id: number) => del(`${base}/users/${id}`),
-    resetMfa: (id: number) => post<void>(`${base}/users/${id}/reset-mfa`),
+    update: (id: Id, b: UserWrite) => put<User>(`${base}/users/${id}`, b),
+    remove: (id: Id) => del(`${base}/users/${id}`),
+    resetMfa: (id: Id) => post<void>(`${base}/users/${id}/reset-mfa`),
   },
   /** All tokens in the namespace (admin). */
   tokens: {
     list: () => get<TokenWithUser[]>(`${base}/tokens`),
-    revoke: (id: number) => del(`${base}/tokens/${id}`),
+    revoke: (id: Id) => del(`${base}/tokens/${id}`),
   },
   idps: {
     list: () => get<Idp[]>(`${base}/idps`),
-    get: (id: number) => get<Idp>(`${base}/idps/${id}`),
+    get: (id: Id) => get<Idp>(`${base}/idps/${id}`),
     create: (b: IdpWrite) => post<Idp>(`${base}/idps`, b),
-    update: (id: number, b: IdpWrite) => put<Idp>(`${base}/idps/${id}`, b),
-    remove: (id: number) => del(`${base}/idps/${id}`),
+    update: (id: Id, b: IdpWrite) => put<Idp>(`${base}/idps/${id}`, b),
+    remove: (id: Id) => del(`${base}/idps/${id}`),
   },
 }

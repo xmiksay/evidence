@@ -4,6 +4,7 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use uuid::Uuid;
 
 use super::counters::{self, CounterInput};
 use super::{Ctx, audit, templates, trimmed};
@@ -14,7 +15,7 @@ use crate::params::{self, ParamDef};
 
 #[derive(Serialize)]
 pub struct CounterRef {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
     pub reset_yearly: bool,
     pub reset_per_customer: bool,
@@ -22,20 +23,20 @@ pub struct CounterRef {
 
 #[derive(Serialize)]
 pub struct DeviceTypeDto {
-    pub id: i64,
+    pub id: Uuid,
     pub code: String,
     pub name: String,
     pub description: String,
     /// Pattern of device numbers, e.g. `A{YYYY}{seq:03}`.
     pub number_pattern: String,
-    pub counter_id: i64,
+    pub counter_id: Uuid,
     pub counter: CounterRef,
     /// Devices of this type need a customer (numbered by customer).
     pub requires_customer: bool,
     pub params: Vec<ParamDef>,
-    pub allowed_parent_type_ids: Vec<i64>,
-    pub template_ids: Vec<i64>,
-    pub default_template_id: Option<i64>,
+    pub allowed_parent_type_ids: Vec<Uuid>,
+    pub template_ids: Vec<Uuid>,
+    pub default_template_id: Option<Uuid>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -48,7 +49,7 @@ pub struct DeviceTypeInput {
     pub description: String,
     pub number_pattern: String,
     /// Counter the numbers come from; missing = a new counter named after the type.
-    pub counter_id: Option<i64>,
+    pub counter_id: Option<Uuid>,
     /// Resets of the new counter created when `counter_id` is missing.
     #[serde(default)]
     pub counter_reset_yearly: bool,
@@ -57,13 +58,13 @@ pub struct DeviceTypeInput {
     #[serde(default)]
     pub params: Value,
     #[serde(default)]
-    pub allowed_parent_type_ids: Vec<i64>,
+    pub allowed_parent_type_ids: Vec<Uuid>,
     #[serde(default)]
-    pub template_ids: Vec<i64>,
-    pub default_template_id: Option<i64>,
+    pub template_ids: Vec<Uuid>,
+    pub default_template_id: Option<Uuid>,
 }
 
-pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<device_type::Model> {
+pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: Uuid) -> AppResult<device_type::Model> {
     device_type::Entity::find_by_id(id)
         .filter(device_type::Column::NamespaceId.eq(ctx.ns_id()))
         .one(db)
@@ -71,7 +72,7 @@ pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<d
         .ok_or_else(|| AppError::not_found("typ zařízení"))
 }
 
-pub async fn allowed_parents<C: ConnectionTrait>(db: &C, type_id: i64) -> AppResult<Vec<i64>> {
+pub async fn allowed_parents<C: ConnectionTrait>(db: &C, type_id: Uuid) -> AppResult<Vec<Uuid>> {
     Ok(device_type_parent::Entity::find()
         .filter(device_type_parent::Column::DeviceTypeId.eq(type_id))
         .all(db)
@@ -127,7 +128,7 @@ pub async fn list(ctx: &Ctx) -> AppResult<Vec<DeviceTypeDto>> {
     Ok(out)
 }
 
-pub async fn get(ctx: &Ctx, id: i64) -> AppResult<DeviceTypeDto> {
+pub async fn get(ctx: &Ctx, id: Uuid) -> AppResult<DeviceTypeDto> {
     dto(&ctx.db, find(&ctx.db, ctx, id).await?).await
 }
 
@@ -143,7 +144,7 @@ fn schema(input: &Value) -> AppResult<Value> {
     Ok(serde_json::to_value(defs).expect("serializable"))
 }
 
-async fn write_links<C: ConnectionTrait>(db: &C, ctx: &Ctx, type_id: i64, input: &DeviceTypeInput) -> AppResult<()> {
+async fn write_links<C: ConnectionTrait>(db: &C, ctx: &Ctx, type_id: Uuid, input: &DeviceTypeInput) -> AppResult<()> {
     device_type_parent::Entity::delete_many()
         .filter(device_type_parent::Column::DeviceTypeId.eq(type_id))
         .exec(db)
@@ -200,7 +201,7 @@ async fn write_links<C: ConnectionTrait>(db: &C, ctx: &Ctx, type_id: i64, input:
 async fn numbering_of<C: ConnectionTrait>(
     db: &C,
     ctx: &Ctx,
-    type_id: Option<i64>,
+    type_id: Option<Uuid>,
     code: &str,
     input: &DeviceTypeInput,
 ) -> AppResult<(counter::Model, String)> {
@@ -293,7 +294,7 @@ pub async fn create(ctx: &Ctx, input: DeviceTypeInput) -> AppResult<DeviceTypeDt
     Ok(out)
 }
 
-pub async fn update(ctx: &Ctx, id: i64, input: DeviceTypeInput) -> AppResult<DeviceTypeDto> {
+pub async fn update(ctx: &Ctx, id: Uuid, input: DeviceTypeInput) -> AppResult<DeviceTypeDto> {
     let txn = ctx.db.begin().await?;
     let current = find(&txn, ctx, id).await?;
     let before = dto(&txn, current.clone()).await?;
@@ -324,7 +325,7 @@ pub async fn update(ctx: &Ctx, id: i64, input: DeviceTypeInput) -> AppResult<Dev
     Ok(out)
 }
 
-pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
+pub async fn delete(ctx: &Ctx, id: Uuid) -> AppResult<()> {
     let before = dto(&ctx.db, find(&ctx.db, ctx, id).await?).await?;
     let used = device::Entity::find()
         .filter(device::Column::DeviceTypeId.eq(id))
@@ -348,7 +349,7 @@ pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
 }
 
 /// The number the next device of this type would get (does not consume it).
-pub async fn next_number(ctx: &Ctx, id: i64, customer_id: Option<i64>) -> AppResult<String> {
+pub async fn next_number(ctx: &Ctx, id: Uuid, customer_id: Option<Uuid>) -> AppResult<String> {
     let t = find(&ctx.db, ctx, id).await?;
     counters::preview(ctx, t.counter_id, &t.number_pattern, customer_id).await
 }

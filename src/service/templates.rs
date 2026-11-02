@@ -1,5 +1,6 @@
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::{Ctx, audit, devices, trimmed};
 use crate::entity::{device_type_template, label_template};
@@ -11,7 +12,7 @@ pub const MAX_LABELS: usize = 1000;
 
 #[derive(Serialize)]
 pub struct TemplateDto {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
     pub format: String,
     pub body: String,
@@ -50,7 +51,7 @@ fn check(input: &TemplateInput) -> AppResult<()> {
     labels::compile_check(&input.body).map_err(|e| AppError::field("body", e))
 }
 
-pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<label_template::Model> {
+pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: Uuid) -> AppResult<label_template::Model> {
     label_template::Entity::find_by_id(id)
         .filter(label_template::Column::NamespaceId.eq(ctx.ns_id()))
         .one(db)
@@ -69,7 +70,7 @@ pub async fn list(ctx: &Ctx) -> AppResult<Vec<TemplateDto>> {
         .collect())
 }
 
-pub async fn get(ctx: &Ctx, id: i64) -> AppResult<TemplateDto> {
+pub async fn get(ctx: &Ctx, id: Uuid) -> AppResult<TemplateDto> {
     Ok(find(&ctx.db, ctx, id).await?.into())
 }
 
@@ -93,7 +94,7 @@ pub async fn create(ctx: &Ctx, input: TemplateInput) -> AppResult<TemplateDto> {
     Ok(m.into())
 }
 
-pub async fn update(ctx: &Ctx, id: i64, input: TemplateInput) -> AppResult<TemplateDto> {
+pub async fn update(ctx: &Ctx, id: Uuid, input: TemplateInput) -> AppResult<TemplateDto> {
     check(&input)?;
     let before = find(&ctx.db, ctx, id).await?;
     let mut am: label_template::ActiveModel = before.clone().into();
@@ -117,7 +118,7 @@ pub async fn update(ctx: &Ctx, id: i64, input: TemplateInput) -> AppResult<Templ
     Ok(m.into())
 }
 
-pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
+pub async fn delete(ctx: &Ctx, id: Uuid) -> AppResult<()> {
     let m = find(&ctx.db, ctx, id).await?;
     label_template::Entity::delete_by_id(id).exec(&ctx.db).await?;
     audit::record(&ctx.db, ctx, "template", id, "delete", audit::snapshot(&m), None).await?;
@@ -125,7 +126,11 @@ pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
 }
 
 /// Picks the requested template or the default one of the device type.
-pub async fn for_device(ctx: &Ctx, device_type_id: i64, template_id: Option<i64>) -> AppResult<label_template::Model> {
+pub async fn for_device(
+    ctx: &Ctx,
+    device_type_id: Uuid,
+    template_id: Option<Uuid>,
+) -> AppResult<label_template::Model> {
     if let Some(id) = template_id {
         return find(&ctx.db, ctx, id).await;
     }
@@ -141,12 +146,12 @@ pub async fn for_device(ctx: &Ctx, device_type_id: i64, template_id: Option<i64>
     find(&ctx.db, ctx, link.template_id).await
 }
 
-pub async fn render_device(ctx: &Ctx, device_id: i64, template_id: Option<i64>) -> AppResult<Rendered> {
+pub async fn render_device(ctx: &Ctx, device_id: Uuid, template_id: Option<Uuid>) -> AppResult<Rendered> {
     Ok(render_labeled(ctx, device_id, template_id).await?.1)
 }
 
 /// Rendered label together with the device number (file names of exports).
-async fn render_labeled(ctx: &Ctx, device_id: i64, template_id: Option<i64>) -> AppResult<(String, Rendered)> {
+async fn render_labeled(ctx: &Ctx, device_id: Uuid, template_id: Option<Uuid>) -> AppResult<(String, Rendered)> {
     let device = devices::get(ctx, device_id).await?;
     let tpl = for_device(ctx, device.device_type.id, template_id).await?;
     let graph = devices::graph_mermaid(ctx, device_id, devices::GraphScope::Subtree).await?;
@@ -167,7 +172,7 @@ pub async fn preview(
     ctx: &Ctx,
     format: &str,
     body: &str,
-    device_id: Option<i64>,
+    device_id: Option<Uuid>,
     width_mm: Option<f64>,
     height_mm: Option<f64>,
 ) -> AppResult<Rendered> {
@@ -194,10 +199,10 @@ fn sample_device() -> (devices::DeviceDto, String) {
     let number = format!("A{}-0001", chrono::Local::now().format("%Y"));
     let graph = format!("flowchart TD\n  d1[\"{number}<br/>TYP\"]");
     let device = devices::DeviceDto {
-        id: 0,
+        id: Uuid::nil(),
         number,
         device_type: devices::TypeRef {
-            id: 0,
+            id: Uuid::nil(),
             code: "TYP".into(),
             name: "Ukázkový typ".into(),
         },
@@ -225,7 +230,7 @@ async fn customer_of(ctx: &Ctx, device: &devices::DeviceDto) -> AppResult<Option
 
 /// Print sheet with labels of several devices (each with its type's default template unless
 /// `template_id` is given).
-pub async fn sheet(ctx: &Ctx, device_ids: &[i64], template_id: Option<i64>) -> AppResult<String> {
+pub async fn sheet(ctx: &Ctx, device_ids: &[Uuid], template_id: Option<Uuid>) -> AppResult<String> {
     let items: Vec<Rendered> = render_many(ctx, device_ids, template_id)
         .await?
         .into_iter()
@@ -237,8 +242,8 @@ pub async fn sheet(ctx: &Ctx, device_ids: &[i64], template_id: Option<i64>) -> A
 /// Labels of several devices as `(device number, label)`, in the given order.
 pub async fn render_many(
     ctx: &Ctx,
-    device_ids: &[i64],
-    template_id: Option<i64>,
+    device_ids: &[Uuid],
+    template_id: Option<Uuid>,
 ) -> AppResult<Vec<(String, Rendered)>> {
     if device_ids.len() > MAX_LABELS {
         return Err(AppError::field(

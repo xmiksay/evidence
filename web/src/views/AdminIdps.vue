@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { api, toApiError, type ApiError, type Idp, type IdpWrite, type Role } from '../api'
+import { api, toApiError, type ApiError, type Idp, type IdpWrite, type Role, type Id } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import FieldError from '../components/FieldError.vue'
 import { confirmAction, ROLE_LABELS } from '../util'
@@ -27,7 +27,7 @@ const empty = (): IdpWrite & { client_secret: string } => ({
 
 const form = reactive({
   open: false,
-  id: null as number | null,
+  id: null as Id | null,
   hasSecret: false,
   data: empty(),
   busy: false,

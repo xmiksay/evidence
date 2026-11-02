@@ -6,6 +6,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::{Ns, document};
 use crate::error::{AppError, AppResult};
@@ -83,7 +84,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
 /// Path of an item: `/api/<collection>/{id}`.
 #[derive(Deserialize)]
 struct Item {
-    id: i64,
+    id: Uuid,
 }
 
 // --- counters ---------------------------------------------------------------
@@ -115,7 +116,7 @@ async fn counters_delete(ns: Ns, Path(p): Path<Item>) -> AppResult<StatusCode> {
 #[derive(Deserialize)]
 struct CounterPreviewQuery {
     pattern: String,
-    customer_id: Option<i64>,
+    customer_id: Option<Uuid>,
 }
 
 async fn counters_preview(ns: Ns, Path(p): Path<Item>, Query(q): Query<CounterPreviewQuery>) -> AppResult<Json<Value>> {
@@ -201,7 +202,7 @@ struct PreviewInput {
     format: String,
     body: String,
     /// Missing = sample data.
-    device_id: Option<i64>,
+    device_id: Option<Uuid>,
     width_mm: Option<f64>,
     height_mm: Option<f64>,
 }
@@ -236,7 +237,7 @@ async fn types_update(
 }
 #[derive(Deserialize)]
 struct NextNumberQuery {
-    customer_id: Option<i64>,
+    customer_id: Option<Uuid>,
 }
 
 async fn types_next_number(ns: Ns, Path(p): Path<Item>, Query(q): Query<NextNumberQuery>) -> AppResult<Json<Value>> {
@@ -281,8 +282,8 @@ async fn devices_delete(ns: Ns, Path(p): Path<Item>) -> AppResult<StatusCode> {
 
 #[derive(Deserialize)]
 struct CandidatesQuery {
-    type_id: i64,
-    device_id: Option<i64>,
+    type_id: Uuid,
+    device_id: Option<Uuid>,
     q: Option<String>,
 }
 
@@ -297,7 +298,7 @@ async fn devices_parent_candidates(
 
 #[derive(Deserialize)]
 struct LabelQuery {
-    template_id: Option<i64>,
+    template_id: Option<Uuid>,
 }
 
 async fn devices_label(ns: Ns, Path(p): Path<Item>, Query(q): Query<LabelQuery>) -> AppResult<Response> {
@@ -398,8 +399,8 @@ async fn attachments_upload(
                 let v = v.trim();
                 if !v.is_empty() {
                     comment_id = Some(
-                        v.parse::<i64>()
-                            .map_err(|_| AppError::field("comment_id", "neplatné číslo"))?,
+                        v.parse::<Uuid>()
+                            .map_err(|_| AppError::field("comment_id", "neplatné ID"))?,
                     );
                 }
             }
@@ -486,13 +487,13 @@ async fn attachments_content(ns: Ns, Path(p): Path<Item>, Query(q): Query<Conten
 /// of the device list, `{}` = all).
 #[derive(Deserialize)]
 struct LabelTarget {
-    device_ids: Option<Vec<i64>>,
+    device_ids: Option<Vec<Uuid>>,
     filter: Option<devices::ListQuery>,
-    template_id: Option<i64>,
+    template_id: Option<Uuid>,
 }
 
 impl LabelTarget {
-    async fn ids(&self, ns: &Ns) -> AppResult<Vec<i64>> {
+    async fn ids(&self, ns: &Ns) -> AppResult<Vec<Uuid>> {
         match (&self.device_ids, &self.filter) {
             (Some(ids), _) => Ok(ids.clone()),
             (None, Some(f)) => {
@@ -615,7 +616,7 @@ async fn labels_pdf(State(state): State<AppState>, ns: Ns, Json(i): Json<PdfInpu
 #[derive(Deserialize)]
 struct AuditQuery {
     entity: Option<String>,
-    entity_id: Option<i64>,
+    entity_id: Option<Uuid>,
     limit: Option<u64>,
 }
 

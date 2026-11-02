@@ -2,6 +2,7 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set,
 };
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::customers::{self, CustomerRef};
 use super::devices::TypeRef;
@@ -19,7 +20,7 @@ pub struct CounterValue {
 
 #[derive(Serialize)]
 pub struct CounterDto {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
     pub reset_yearly: bool,
     pub reset_per_customer: bool,
@@ -54,7 +55,7 @@ pub async fn dto<C: ConnectionTrait>(db: &C, c: counter::Model) -> AppResult<Cou
         .order_by_asc(counter_value::Column::CustomerId)
         .all(db)
         .await?;
-    let refs = customers::refs(db, rows.iter().map(|v| v.customer_id).filter(|id| *id != 0)).await?;
+    let refs = customers::refs(db, rows.iter().map(|v| v.customer_id).filter(|id| !id.is_nil())).await?;
     let values = rows
         .into_iter()
         .map(|v| CounterValue {
@@ -84,7 +85,7 @@ pub async fn dto<C: ConnectionTrait>(db: &C, c: counter::Model) -> AppResult<Cou
 }
 
 /// Device types numbered from the counter.
-async fn users<C: ConnectionTrait>(db: &C, counter_id: i64) -> AppResult<Vec<device_type::Model>> {
+async fn users<C: ConnectionTrait>(db: &C, counter_id: Uuid) -> AppResult<Vec<device_type::Model>> {
     Ok(device_type::Entity::find()
         .filter(device_type::Column::CounterId.eq(counter_id))
         .order_by_asc(device_type::Column::Code)
@@ -92,7 +93,7 @@ async fn users<C: ConnectionTrait>(db: &C, counter_id: i64) -> AppResult<Vec<dev
         .await?)
 }
 
-pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<counter::Model> {
+pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: Uuid) -> AppResult<counter::Model> {
     counter::Entity::find_by_id(id)
         .filter(counter::Column::NamespaceId.eq(ctx.ns_id()))
         .one(db)
@@ -113,7 +114,7 @@ pub async fn list(ctx: &Ctx) -> AppResult<Vec<CounterDto>> {
     Ok(out)
 }
 
-pub async fn get(ctx: &Ctx, id: i64) -> AppResult<CounterDto> {
+pub async fn get(ctx: &Ctx, id: Uuid) -> AppResult<CounterDto> {
     dto(&ctx.db, find(&ctx.db, ctx, id).await?).await
 }
 
@@ -137,7 +138,7 @@ pub async fn create(ctx: &Ctx, input: CounterInput) -> AppResult<CounterDto> {
     dto(&ctx.db, m).await
 }
 
-pub async fn update(ctx: &Ctx, id: i64, input: CounterInput) -> AppResult<CounterDto> {
+pub async fn update(ctx: &Ctx, id: Uuid, input: CounterInput) -> AppResult<CounterDto> {
     let before = find(&ctx.db, ctx, id).await?;
     // every type on this counter must carry the year / customer the counter resets by
     for t in users(&ctx.db, id).await? {
@@ -167,7 +168,7 @@ pub async fn update(ctx: &Ctx, id: i64, input: CounterInput) -> AppResult<Counte
     dto(&ctx.db, m).await
 }
 
-pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
+pub async fn delete(ctx: &Ctx, id: Uuid) -> AppResult<()> {
     let m = find(&ctx.db, ctx, id).await?;
     let used = device_type::Entity::find()
         .filter(device_type::Column::CounterId.eq(id))
@@ -183,7 +184,7 @@ pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
 
 /// The next number of `pattern` on this counter (does not consume it); `{CUST}` stays as is
 /// without a customer.
-pub async fn preview(ctx: &Ctx, id: i64, pattern: &str, customer_id: Option<i64>) -> AppResult<String> {
+pub async fn preview(ctx: &Ctx, id: Uuid, pattern: &str, customer_id: Option<Uuid>) -> AppResult<String> {
     let c = find(&ctx.db, ctx, id).await?;
     numbering::validate_pattern(pattern, (&c).into())?;
     let customer = match customer_id {

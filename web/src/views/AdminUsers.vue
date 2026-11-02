@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { api, toApiError, type ApiError, type Role, type TokenWithUser, type User } from '../api'
+import { api, toApiError, type ApiError, type Role, type TokenWithUser, type User, type Id } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import FieldError from '../components/FieldError.vue'
 import { session } from '../session'
@@ -12,7 +12,7 @@ const notice = ref('')
 
 const form = reactive({
   open: false,
-  id: null as number | null,
+  id: null as Id | null,
   username: '',
   email: '',
   display_name: '',

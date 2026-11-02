@@ -21,3 +21,9 @@ pub mod user;
 pub mod user_identity;
 pub mod user_totp;
 pub mod webauthn_credential;
+
+/// A new primary key: UUIDv7, time-ordered so B-tree inserts stay local.
+/// Entities with an `id` call this from `before_save` when the id is not set.
+pub fn new_id() -> sea_orm::prelude::Uuid {
+    sea_orm::prelude::Uuid::now_v7()
+}

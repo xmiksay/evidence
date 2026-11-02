@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { api, toApiError, type ApiError, type Counter } from '../api'
+import { api, toApiError, type ApiError, type Counter, type Id } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import FieldError from '../components/FieldError.vue'
 import { isAdmin } from '../session'
@@ -32,7 +32,7 @@ onMounted(load)
 
 const form = reactive({
   open: false,
-  id: null as number | null,
+  id: null as Id | null,
   name: '',
   resetYearly: false,
   resetPerCustomer: false,

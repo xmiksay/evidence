@@ -15,6 +15,7 @@ import {
   type DeviceType,
   type ParamValue,
   type Template,
+  type Id,
 } from '../api'
 import AttachmentList from '../components/AttachmentList.vue'
 import AuditList from '../components/AuditList.vue'
@@ -31,7 +32,7 @@ import { confirmAction, fillWindow, fmtDateTime, prepareWindow } from '../util'
 const route = useRoute()
 const router = useRouter()
 
-const id = computed(() => (route.params.id ? Number(route.params.id) : null))
+const id = computed(() => (route.params.id ? String(route.params.id) : null))
 const isNew = computed(() => id.value === null)
 
 const types = ref<DeviceType[]>([])
@@ -44,12 +45,12 @@ const attachments = ref<Attachment[]>([])
 const filesErr = ref<ApiError | null>(null)
 const uploading = ref(false)
 
-const typeId = ref<number | null>(null)
+const typeId = ref<Id | null>(null)
 const description = ref('')
 const params = ref<Record<string, ParamValue>>({})
 const parent = ref<DeviceRef | null>(null)
 const customer = ref<CustomerRef | null>(null)
-const tagIds = ref<number[]>([])
+const tagIds = ref<Id[]>([])
 
 const loading = ref(true)
 const loadErr = ref<ApiError | null>(null)
@@ -58,7 +59,7 @@ const saving = ref(false)
 const saved = ref(false)
 const version = ref(0) // cache-buster for label / graph images
 
-const labelTemplate = ref<number | null>(null)
+const labelTemplate = ref<Id | null>(null)
 const graphScope = ref<'subtree' | 'tree'>('subtree')
 
 const type = computed(() => types.value.find((t) => t.id === typeId.value) ?? null)
@@ -196,9 +197,9 @@ onMounted(async () => {
       void loadAudit()
       void loadDiscussion()
     } else {
-      const qt = Number(route.query.type_id)
+      const qt = typeof route.query.type_id === 'string' ? route.query.type_id : ''
       if (qt && types.value.some((t) => t.id === qt)) typeId.value = qt
-      const qp = Number(route.query.parent_id)
+      const qp = typeof route.query.parent_id === 'string' ? route.query.parent_id : ''
       if (qp) {
         try {
           const p = await api.devices.get(qp)

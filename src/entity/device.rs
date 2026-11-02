@@ -5,12 +5,12 @@ use serde::{Deserialize, Serialize};
 #[sea_orm(table_name = "devices")]
 pub struct Model {
     #[sea_orm(primary_key)]
-    pub id: i64,
-    pub namespace_id: i64,
+    pub id: Uuid,
+    pub namespace_id: Uuid,
     pub number: String,
-    pub device_type_id: i64,
-    pub parent_id: Option<i64>,
-    pub customer_id: Option<i64>,
+    pub device_type_id: Uuid,
+    pub parent_id: Option<Uuid>,
+    pub customer_id: Option<Uuid>,
     pub description: String,
     pub params: Json,
     pub created_at: DateTimeWithTimeZone,
@@ -22,4 +22,15 @@ pub struct Model {
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {}
 
-impl ActiveModelBehavior for ActiveModel {}
+#[async_trait::async_trait]
+impl ActiveModelBehavior for ActiveModel {
+    async fn before_save<C>(mut self, _db: &C, insert: bool) -> Result<Self, DbErr>
+    where
+        C: ConnectionTrait,
+    {
+        if insert && self.id.is_not_set() {
+            self.id = sea_orm::ActiveValue::Set(super::new_id());
+        }
+        Ok(self)
+    }
+}

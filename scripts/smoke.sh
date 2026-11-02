@@ -14,12 +14,12 @@ check() { [[ "$2" == "$3" ]] || fail "$1: expected '$3', got '$2'"; }
 $BIN migrate fresh --yes
 $BIN ns create smoke "Smoke test" --url "http://$HOST" >/dev/null
 echo -n "smoke-password-1" | $BIN user create admin --role admin --password-stdin >/dev/null
-$BIN customer put --code ACME --name "ACME s.r.o." >/dev/null
+acme=$($BIN customer put --code ACME --name "ACME s.r.o." | jq -r .id)
 $BIN tag put servis --color "#e11d48" >/dev/null
-$BIN counter create global >/dev/null
+global=$($BIN counter create global | jq -r .id)
 $BIN template put --name label --file examples/label-60x30.svg --width-mm 60 --height-mm 30 >/dev/null
-$BIN type put --code ZAK --name Zakázka --pattern "{CUST}-{YYYY}-{seq:03}" --yearly --per-customer --templates label >/dev/null
-$BIN type put --code PLC --name PLC --pattern "A{seq:03}" --counter global --params examples/params-plc.json --parents ZAK --templates label >/dev/null
+zak=$($BIN type put --code ZAK --name Zakázka --pattern "{CUST}-{YYYY}-{seq:03}" --yearly --per-customer --templates label | jq -r .id)
+plc=$($BIN type put --code PLC --name PLC --pattern "A{seq:03}" --counter global --params examples/params-plc.json --parents ZAK --templates label | jq -r .id)
 $BIN type put --code SEN --name Senzor --pattern "B{seq:03}" --counter global --parents PLC >/dev/null
 $BIN type put --code SEN2 --name Senzor2 --pattern "B{seq:03}" >/dev/null 2>&1 && fail "same pattern on another counter accepted"
 check "next number" "$($BIN type next PLC)" "A001"
@@ -45,7 +45,7 @@ curl -sf -c "$jar" -H 'content-type: application/json' \
 check "devices via session" "$(curl -sf -b "$jar" "http://$HOST/api/devices" | jq .total)" "3"
 token=$(curl -sf -b "$jar" -H 'content-type: application/json' \
   -d '{"name":"smoke","scope":"write"}' "http://$HOST/api/account/tokens" | jq -r .secret)
-check "devices via token" "$(curl -sf -H "Authorization: Bearer $token" "http://$HOST/api/devices?customer_id=1" | jq .total)" "3"
+check "devices via token" "$(curl -sf -H "Authorization: Bearer $token" "http://$HOST/api/devices?customer_id=$acme" | jq .total)" "3"
 
 mcp() { curl -sf -H "Authorization: Bearer $token" -H 'content-type: application/json' -d "$1" "http://$HOST/mcp"; }
 check "mcp initialize" "$(mcp '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' | jq -r .result.serverInfo.name)" "evidence"
@@ -53,33 +53,34 @@ created=$(mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"c
 check "mcp create_device" "$(jq -r '.result.structuredContent.number' <<<"$created")" "B003"
 check "template preview without device" "$(curl -sf -b "$jar" -H 'content-type: application/json' \
   -d '{"format":"svg","body":"<svg>{{ device.number }}</svg>"}' "http://$HOST/api/templates/preview" | grep -c "<svg>A")" "1"
-check "counter preview" "$(curl -sf -b "$jar" "http://$HOST/api/counters/1/preview?pattern=X%7Bseq:02%7D" | jq -r .next)" "X04"
-check "type next number" "$(curl -sf -b "$jar" "http://$HOST/api/device-types/1/next-number?customer_id=1" | jq -r .next)" "ACME-$year-002"
+check "counter preview" "$(curl -sf -b "$jar" "http://$HOST/api/counters/$global/preview?pattern=X%7Bseq:02%7D" | jq -r .next)" "X04"
+check "type next number" "$(curl -sf -b "$jar" "http://$HOST/api/device-types/$zak/next-number?customer_id=$acme" | jq -r .next)" "ACME-$year-002"
 
 # comments (anyone may comment, only the author/admin may change) & attachments (S3, when configured)
 echo -n "smoke-password-2" | $BIN user create viewer --role viewer --password-stdin >/dev/null
 vjar=$(mktemp)
 curl -sf -c "$vjar" -H 'content-type: application/json' \
   -d '{"username":"viewer","password":"smoke-password-2"}' "http://$HOST/api/auth/login" >/dev/null
-a001=$($BIN device show A001 | jq .id)
+a001=$($BIN device show A001 | jq -r .id)
 cid=$(curl -sf -b "$vjar" -H 'content-type: application/json' -d '{"body":"**viewer** note"}' \
-  "http://$HOST/api/devices/$a001/comments" | jq .id)
+  "http://$HOST/api/devices/$a001/comments" | jq -r .id)
 check "viewer comment author" "$(curl -sf -b "$jar" "http://$HOST/api/comments/$cid" | jq -r .author)" "viewer"
 $BIN comment add A001 "from CLI" >/dev/null
 check "comment list" "$($BIN comment list A001 | jq length)" "2"
-admin_cid=$($BIN comment list A001 | jq '.[1].id')
+admin_cid=$($BIN comment list A001 | jq -r '.[1].id')
 check "viewer cannot edit others" "$(curl -s -o /dev/null -w '%{http_code}' -b "$vjar" -X PUT -H 'content-type: application/json' \
   -d '{"body":"x"}' "http://$HOST/api/comments/$admin_cid")" "403"
 check "mcp add_comment" "$(mcp '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"add_comment","arguments":{"number":"A001","text":"via MCP"}}}' | jq -r .result.structuredContent.body)" "via MCP"
 if [[ -n "${EVIDENCE_S3_BUCKET:-}" ]]; then
   f=$(mktemp); echo "hello attachment" >"$f"
   att=$(curl -sf -b "$vjar" -F "file=@$f;filename=note.txt" -F "comment_id=$cid" "http://$HOST/api/devices/$a001/attachments")
-  att_id=$(jq '.[0].id' <<<"$att")
+  att_id=$(jq -r '.[0].id' <<<"$att")
   check "attachment content" "$(curl -sf -b "$jar" "http://$HOST/api/attachments/$att_id/content")" "hello attachment"
   check "attachment under comment" "$(curl -sf -b "$jar" "http://$HOST/api/devices/$a001/comments" | jq '.[0].attachments | length')" "1"
   $BIN attachment upload A001 examples/label-60x30.svg >/dev/null
   check "device attachments" "$($BIN attachment list A001 | jq length)" "2"
-  check "svg never inline" "$(curl -sf -D - -o /dev/null -b "$jar" "http://$HOST/api/attachments/$((att_id + 1))/content" | grep -ci '^content-disposition: attachment')" "1"
+  svg_id=$($BIN attachment list A001 | jq -r '.[] | select(.file_name == "label-60x30.svg") | .id')
+  check "svg never inline" "$(curl -sf -D - -o /dev/null -b "$jar" "http://$HOST/api/attachments/$svg_id/content" | grep -ci '^content-disposition: attachment')" "1"
   check "cli download" "$($BIN attachment download "$att_id")" "hello attachment"
   check "delete comment drops its files" "$(curl -s -o /dev/null -w '%{http_code}' -b "$vjar" -X DELETE "http://$HOST/api/comments/$cid")" "204"
   check "attachments after comment delete" "$($BIN attachment list A001 | jq length)" "1"
@@ -87,10 +88,10 @@ else
   echo "EVIDENCE_S3_BUCKET not set – attachments skipped"
 fi
 
-check "csv export rows" "$(curl -sf -H "Authorization: Bearer $token" "http://$HOST/api/devices/export.csv?customer_id=1" | wc -l | tr -d ' ')" "5"
-check "csv param column" "$(curl -sf -b "$jar" "http://$HOST/api/devices/export.csv?type_id=2" | head -1 | grep -o 'param.voltage')" "param.voltage"
-check "labels zip" "$(curl -sf -b "$jar" -H 'content-type: application/json' -d '{"device_ids":[2]}' "http://$HOST/api/labels/zip" | head -c 2)" "PK"
-check "labels zip by filter" "$(curl -sf -b "$jar" -H 'content-type: application/json' -d '{"filter":{"type_id":2}}' "http://$HOST/api/labels/zip" | python3 -c 'import sys,io,zipfile; print(sorted(zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())).namelist())[0])')" "A001.svg"
+check "csv export rows" "$(curl -sf -H "Authorization: Bearer $token" "http://$HOST/api/devices/export.csv?customer_id=$acme" | wc -l | tr -d ' ')" "5"
+check "csv param column" "$(curl -sf -b "$jar" "http://$HOST/api/devices/export.csv?type_id=$plc" | head -1 | grep -o 'param.voltage')" "param.voltage"
+check "labels zip" "$(curl -sf -b "$jar" -H 'content-type: application/json' -d '{"device_ids":["'"$a001"'"]}' "http://$HOST/api/labels/zip" | head -c 2)" "PK"
+check "labels zip by filter" "$(curl -sf -b "$jar" -H 'content-type: application/json' -d '{"filter":{"type_id":"'"$plc"'"}}' "http://$HOST/api/labels/zip" | python3 -c 'import sys,io,zipfile; print(sorted(zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())).namelist())[0])')" "A001.svg"
 check "labels need a target" "$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" -H 'content-type: application/json' -d '{}' "http://$HOST/api/labels/zip")" "422"
 check "unknown domain" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: nope.example' "http://127.0.0.1:$PORT/api/auth/config")" "404"
 

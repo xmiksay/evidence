@@ -1,5 +1,6 @@
 use std::io::Read;
 use std::path::PathBuf;
+use uuid::Uuid;
 
 use clap::{Args, Parser, Subcommand};
 use sea_orm::DatabaseConnection;
@@ -71,7 +72,7 @@ pub enum Command {
         #[arg(long)]
         entity: Option<String>,
         #[arg(long)]
-        id: Option<i64>,
+        id: Option<Uuid>,
         #[arg(long, default_value_t = 50)]
         limit: u64,
     },
@@ -280,7 +281,7 @@ pub enum TokenCmd {
         days: Option<i64>,
     },
     Revoke {
-        id: i64,
+        id: Uuid,
     },
 }
 
@@ -452,9 +453,9 @@ pub enum CommentCmd {
     /// Add a comment; without TEXT it is read from stdin
     Add { number: String, text: Option<String> },
     /// Replace the text of a comment; without TEXT it is read from stdin
-    Edit { id: i64, text: Option<String> },
+    Edit { id: Uuid, text: Option<String> },
     /// Delete a comment together with its attachments
-    Delete { id: i64 },
+    Delete { id: Uuid },
 }
 
 #[derive(Subcommand)]
@@ -470,16 +471,16 @@ pub enum AttachmentCmd {
         files: Vec<PathBuf>,
         /// Attach to this comment of the device
         #[arg(long)]
-        comment: Option<i64>,
+        comment: Option<Uuid>,
     },
     /// Download an attachment (stdout without --output)
     Download {
-        id: i64,
+        id: Uuid,
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
     Delete {
-        id: i64,
+        id: Uuid,
     },
 }
 
@@ -1179,7 +1180,7 @@ async fn device_cmd(ctx: &Ctx, cmd: DeviceCmd) -> AppResult<()> {
             let tag_ids = if add.is_empty() && remove.is_empty() {
                 None
             } else {
-                let mut ids: Vec<i64> = devices::get(ctx, d.id).await?.tags.iter().map(|t| t.id).collect();
+                let mut ids: Vec<Uuid> = devices::get(ctx, d.id).await?.tags.iter().map(|t| t.id).collect();
                 for n in &add {
                     ids.push(tags::find_by_name(ctx, n).await?.id);
                 }

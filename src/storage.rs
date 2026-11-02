@@ -2,6 +2,7 @@
 //! so the bucket never has to be reachable from clients.
 
 use std::sync::Arc;
+use uuid::Uuid;
 
 use bytes::Bytes;
 use futures::stream::BoxStream;
@@ -47,7 +48,7 @@ impl Storage {
     }
 
     /// New unique key for a file of a device.
-    pub fn new_key(&self, ns_slug: &str, device_id: i64) -> String {
+    pub fn new_key(&self, ns_slug: &str, device_id: Uuid) -> String {
         let key = format!("{ns_slug}/devices/{device_id}/{}", uuid::Uuid::new_v4());
         if self.prefix.is_empty() {
             key

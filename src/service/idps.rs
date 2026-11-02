@@ -1,5 +1,6 @@
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::{Ctx, audit, namespaces::check_slug, trimmed, users::check_role};
 use crate::entity::identity_provider;
@@ -7,7 +8,7 @@ use crate::error::{AppError, AppResult};
 
 #[derive(Serialize)]
 pub struct IdpDto {
-    pub id: i64,
+    pub id: Uuid,
     pub slug: String,
     pub name: String,
     pub issuer_url: String,
@@ -85,7 +86,7 @@ fn check(input: &IdpInput) -> AppResult<()> {
     Ok(())
 }
 
-pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<identity_provider::Model> {
+pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: Uuid) -> AppResult<identity_provider::Model> {
     identity_provider::Entity::find_by_id(id)
         .filter(identity_provider::Column::NamespaceId.eq(ctx.ns_id()))
         .one(db)
@@ -104,7 +105,7 @@ pub async fn list(ctx: &Ctx) -> AppResult<Vec<IdpDto>> {
         .collect())
 }
 
-pub async fn get(ctx: &Ctx, id: i64) -> AppResult<IdpDto> {
+pub async fn get(ctx: &Ctx, id: Uuid) -> AppResult<IdpDto> {
     Ok(find(&ctx.db, ctx, id).await?.into())
 }
 
@@ -145,7 +146,7 @@ pub async fn create(ctx: &Ctx, input: IdpInput) -> AppResult<IdpDto> {
     Ok(m.into())
 }
 
-pub async fn update(ctx: &Ctx, id: i64, input: IdpInput) -> AppResult<IdpDto> {
+pub async fn update(ctx: &Ctx, id: Uuid, input: IdpInput) -> AppResult<IdpDto> {
     check(&input)?;
     let before = find(&ctx.db, ctx, id).await?;
     let mut am: identity_provider::ActiveModel = before.clone().into();
@@ -176,7 +177,7 @@ pub async fn update(ctx: &Ctx, id: i64, input: IdpInput) -> AppResult<IdpDto> {
     Ok(m.into())
 }
 
-pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
+pub async fn delete(ctx: &Ctx, id: Uuid) -> AppResult<()> {
     let m = find(&ctx.db, ctx, id).await?;
     identity_provider::Entity::delete_by_id(id).exec(&ctx.db).await?;
     audit::record(

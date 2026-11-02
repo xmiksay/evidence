@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 #[sea_orm(table_name = "device_type_parents")]
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
-    pub device_type_id: i64,
+    pub device_type_id: Uuid,
     #[sea_orm(primary_key, auto_increment = false)]
-    pub parent_type_id: i64,
+    pub parent_type_id: Uuid,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

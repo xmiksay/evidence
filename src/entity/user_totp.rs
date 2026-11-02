@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 #[sea_orm(table_name = "user_totp")]
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
-    pub user_id: i64,
+    pub user_id: Uuid,
     pub secret: String,
     pub confirmed: bool,
     pub last_step: Option<i64>,

@@ -15,7 +15,7 @@ pub fn build(public_url: &url::Url) -> anyhow::Result<Webauthn> {
 
 #[derive(Serialize)]
 pub struct PasskeyDto {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
     pub created_at: String,
     pub last_used_at: Option<String>,
@@ -32,7 +32,7 @@ impl From<webauthn_credential::Model> for PasskeyDto {
     }
 }
 
-pub async fn list<C: ConnectionTrait>(db: &C, user_id: i64) -> AppResult<Vec<webauthn_credential::Model>> {
+pub async fn list<C: ConnectionTrait>(db: &C, user_id: Uuid) -> AppResult<Vec<webauthn_credential::Model>> {
     Ok(webauthn_credential::Entity::find()
         .filter(webauthn_credential::Column::UserId.eq(user_id))
         .order_by_asc(webauthn_credential::Column::Id)
@@ -48,9 +48,9 @@ fn wa_err(e: WebauthnError) -> AppError {
     AppError::BadRequest(format!("WebAuthn: {e}"))
 }
 
-/// Stable WebAuthn user handle derived from namespace + user id.
+/// Stable WebAuthn user handle: the user id (a UUID, unique across namespaces).
 fn user_handle(u: &user::Model) -> Uuid {
-    Uuid::from_u64_pair(u.namespace_id as u64, u.id as u64)
+    u.id
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -160,7 +160,7 @@ pub async fn auth_finish<C: ConnectionTrait>(
     Ok(())
 }
 
-pub async fn remove<C: ConnectionTrait>(db: &C, user_id: i64, id: i64) -> AppResult<()> {
+pub async fn remove<C: ConnectionTrait>(db: &C, user_id: Uuid, id: Uuid) -> AppResult<()> {
     let res = webauthn_credential::Entity::delete_many()
         .filter(webauthn_credential::Column::UserId.eq(user_id))
         .filter(webauthn_credential::Column::Id.eq(id))

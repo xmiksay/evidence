@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { api, toApiError, type ApiError, type Attachment, type Comment } from '../api'
+import { api, toApiError, type ApiError, type Attachment, type Comment, type Id } from '../api'
 import { canModify } from '../session'
 import { confirmAction, fmtDateTime } from '../util'
 import AttachmentList from './AttachmentList.vue'
@@ -8,7 +8,7 @@ import ErrorBox from './ErrorBox.vue'
 import FieldError from './FieldError.vue'
 import MarkdownView from './MarkdownView.vue'
 
-const props = defineProps<{ deviceId: number; comments: Comment[] }>()
+const props = defineProps<{ deviceId: Id; comments: Comment[] }>()
 /** Comments or their attachments changed – the parent reloads. */
 const emit = defineEmits<{ changed: [] }>()
 
@@ -19,7 +19,7 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const saving = ref(false)
 const err = ref<ApiError | null>(null)
 
-const editing = ref<number | null>(null)
+const editing = ref<Id | null>(null)
 const editBody = ref('')
 const editPreview = ref(false)
 const editErr = ref<ApiError | null>(null)
