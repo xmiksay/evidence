@@ -32,7 +32,7 @@ async function doLogout() {
         <RouterLink :to="{ name: 'types' }" active-class="active">Typy</RouterLink>
         <RouterLink :to="{ name: 'templates' }" active-class="active">Šablony</RouterLink>
         <template v-if="isAdmin">
-          <RouterLink :to="{ name: 'series' }" active-class="active">Řady</RouterLink>
+          <RouterLink :to="{ name: 'counters' }" active-class="active">Počítadla</RouterLink>
           <RouterLink :to="{ name: 'admin-users' }" active-class="active">Uživatelé</RouterLink>
           <RouterLink :to="{ name: 'admin-idps' }" active-class="active">IdP</RouterLink>
           <RouterLink :to="{ name: 'admin-settings' }" active-class="active">Nastavení</RouterLink>

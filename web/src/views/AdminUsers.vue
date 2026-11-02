@@ -160,22 +160,43 @@ async function resetMfa(u: User) {
     <div class="form-grid">
       <div class="field">
         <label for="u-username">Uživatelské jméno<span class="req">*</span></label>
-        <input id="u-username" v-model="form.username" type="text" required autocomplete="off" />
+        <input
+          id="u-username"
+          v-model="form.username"
+          type="text"
+          required
+          autocomplete="off"
+          title="Přihlašovací jméno, jedinečné v organizaci, např. jnovak"
+        />
         <FieldError :error="form.err" field="username" />
       </div>
       <div class="field">
         <label for="u-name">Zobrazované jméno</label>
-        <input id="u-name" v-model="form.display_name" type="text" />
+        <input
+          id="u-name"
+          v-model="form.display_name"
+          type="text"
+          title="Celé jméno zobrazované v aplikaci a v historii změn, např. Jan Novák – nepovinné"
+        />
         <FieldError :error="form.err" field="display_name" />
       </div>
       <div class="field">
         <label for="u-email">E-mail</label>
-        <input id="u-email" v-model="form.email" type="email" />
+        <input
+          id="u-email"
+          v-model="form.email"
+          type="email"
+          title="E-mailová adresa uživatele, např. jan.novak@firma.cz – nepovinné"
+        />
         <FieldError :error="form.err" field="email" />
       </div>
       <div class="field">
         <label for="u-role">Role</label>
-        <select id="u-role" v-model="form.role">
+        <select
+          id="u-role"
+          v-model="form.role"
+          title="Oprávnění: Čtenář jen prohlíží, Editor upravuje zařízení, zákazníky a tagy, Správce může vše včetně uživatelů a nastavení"
+        >
           <option value="viewer">{{ ROLE_LABELS.viewer }} – jen čtení</option>
           <option value="editor">{{ ROLE_LABELS.editor }} – zařízení</option>
           <option value="admin">{{ ROLE_LABELS.admin }} – vše</option>
@@ -184,7 +205,17 @@ async function resetMfa(u: User) {
       </div>
       <div class="field">
         <label for="u-pass">{{ form.id === null ? 'Heslo' : 'Nové heslo' }}</label>
-        <input id="u-pass" v-model="form.password" type="password" autocomplete="new-password" />
+        <input
+          id="u-pass"
+          v-model="form.password"
+          type="password"
+          autocomplete="new-password"
+          :title="
+            form.id === null
+              ? 'Heslo pro přihlášení jménem a heslem, alespoň 10 znaků; prázdné = jen přihlášení přes IdP'
+              : 'Nové heslo, alespoň 10 znaků; prázdné = heslo se nemění'
+          "
+        />
         <span class="hint">
           {{ form.id === null ? 'Bez hesla se uživatel přihlásí jen přes IdP.' : 'Prázdné = beze změny.' }}
         </span>
@@ -192,7 +223,9 @@ async function resetMfa(u: User) {
       </div>
       <div class="field">
         <span class="label">Stav</span>
-        <label class="check"><input v-model="form.active" type="checkbox" /> Aktivní</label>
+        <label class="check" title="Nezaškrtnuto: uživatel se nemůže přihlásit ani používat API tokeny">
+          <input v-model="form.active" type="checkbox" /> Aktivní
+        </label>
       </div>
     </div>
     <div v-if="form.user?.identities.length" class="field">

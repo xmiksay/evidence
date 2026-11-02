@@ -168,17 +168,6 @@ CREATE TABLE counter_values (
     PRIMARY KEY (counter_id, year, customer_id)
 );
 
-CREATE TABLE number_series (
-    id           BIGSERIAL PRIMARY KEY,
-    namespace_id BIGINT NOT NULL REFERENCES namespaces(id) ON DELETE CASCADE,
-    code         TEXT NOT NULL,
-    name         TEXT NOT NULL,
-    pattern      TEXT NOT NULL,
-    counter_id   BIGINT NOT NULL REFERENCES counters(id) ON DELETE RESTRICT,
-    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (namespace_id, code)
-);
-
 -- Templates & types ------------------------------------------------------------
 
 CREATE TABLE label_templates (
@@ -200,7 +189,9 @@ CREATE TABLE device_types (
     code         TEXT NOT NULL,
     name         TEXT NOT NULL,
     description  TEXT NOT NULL DEFAULT '',
-    series_id    BIGINT NOT NULL REFERENCES number_series(id) ON DELETE RESTRICT,
+    -- pattern of device numbers, e.g. A{YYYY}{seq:03}; several types may share a counter
+    number_pattern TEXT NOT NULL,
+    counter_id   BIGINT NOT NULL REFERENCES counters(id) ON DELETE RESTRICT,
     params       JSONB NOT NULL DEFAULT '[]',
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -227,7 +218,6 @@ CREATE TABLE devices (
     namespace_id   BIGINT NOT NULL REFERENCES namespaces(id) ON DELETE CASCADE,
     number         TEXT NOT NULL,
     device_type_id BIGINT NOT NULL REFERENCES device_types(id) ON DELETE RESTRICT,
-    series_id      BIGINT NOT NULL REFERENCES number_series(id) ON DELETE RESTRICT,
     parent_id      BIGINT REFERENCES devices(id) ON DELETE RESTRICT,
     customer_id    BIGINT REFERENCES customers(id) ON DELETE RESTRICT,
     description    TEXT NOT NULL DEFAULT '',

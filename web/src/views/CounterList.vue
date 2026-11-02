@@ -1,0 +1,245 @@
+<script setup lang="ts">
+import { onMounted, reactive, ref } from 'vue'
+import { api, toApiError, type ApiError, type Counter } from '../api'
+import ErrorBox from '../components/ErrorBox.vue'
+import FieldError from '../components/FieldError.vue'
+import { isAdmin } from '../session'
+import { confirmAction, fmtDate } from '../util'
+
+const counters = ref<Counter[]>([])
+const loading = ref(true)
+const err = ref<ApiError | null>(null)
+
+type Resets = { reset_yearly: boolean; reset_per_customer: boolean }
+
+function resetLabel(c: Resets): string {
+  if (c.reset_yearly && c.reset_per_customer) return 'Každý zákazník zvlášť, každý rok od 1'
+  if (c.reset_yearly) return 'Každý rok od 1'
+  if (c.reset_per_customer) return 'Každý zákazník zvlášť'
+  return 'Průběžně, bez nulování'
+}
+
+async function load() {
+  try {
+    counters.value = await api.counters.list()
+  } catch (e) {
+    err.value = toApiError(e)
+  } finally {
+    loading.value = false
+  }
+}
+onMounted(load)
+
+const form = reactive({
+  open: false,
+  id: null as number | null,
+  name: '',
+  resetYearly: false,
+  resetPerCustomer: false,
+  busy: false,
+  err: null as ApiError | null,
+})
+
+function newCounter() {
+  Object.assign(form, { open: true, id: null, name: '', resetYearly: false, resetPerCustomer: false, err: null })
+}
+
+function editCounter(c: Counter) {
+  Object.assign(form, {
+    open: true,
+    id: c.id,
+    name: c.name,
+    resetYearly: c.reset_yearly,
+    resetPerCustomer: c.reset_per_customer,
+    err: null,
+  })
+}
+
+async function save() {
+  form.busy = true
+  form.err = null
+  try {
+    const body = { name: form.name.trim(), reset_yearly: form.resetYearly, reset_per_customer: form.resetPerCustomer }
+    if (form.id === null) await api.counters.create(body)
+    else await api.counters.update(form.id, body)
+    form.open = false
+    await load()
+  } catch (e) {
+    form.err = toApiError(e)
+  } finally {
+    form.busy = false
+  }
+}
+
+async function remove(c: Counter) {
+  if (!confirmAction(`Smazat počítadlo ${c.name}?`)) return
+  err.value = null
+  try {
+    await api.counters.remove(c.id)
+    await load()
+  } catch (e) {
+    err.value = toApiError(e)
+  }
+}
+
+function sortedValues(c: Counter) {
+  return [...c.values].sort(
+    (a, b) => b.year - a.year || (a.customer?.code ?? '').localeCompare(b.customer?.code ?? ''),
+  )
+}
+</script>
+
+<template>
+  <div class="page-head">
+    <h1>Počítadla</h1>
+    <span class="spacer" />
+    <button v-if="isAdmin" type="button" class="btn btn-primary" @click="newCounter">+ Nové počítadlo</button>
+  </div>
+  <p class="muted intro">
+    Počítadlo dodává pořadové číslo <code v-pre>{seq}</code> do vzoru čísla typu zařízení. Typy, které sdílí jedno
+    počítadlo, dostávají čísla z jedné řady bez opakování (např. <span class="mono">A001</span>,
+    <span class="mono">B002</span>, <span class="mono">A003</span>). Vzor a počítadlo se nastavují u typu zařízení.
+  </p>
+  <ErrorBox :error="err" />
+
+  <form v-if="form.open" class="card form" @submit.prevent="save">
+    <h2>{{ form.id === null ? 'Nové počítadlo' : `Úprava počítadla ${form.name}` }}</h2>
+    <ErrorBox :error="form.err" />
+    <div class="field narrow">
+      <label for="c-name">Název<span class="req">*</span></label>
+      <input
+        id="c-name"
+        v-model="form.name"
+        type="text"
+        required
+        title="Jedinečný název počítadla, např. „výroba“ nebo „zakázky“ – vybírá se podle něj u typu zařízení"
+      />
+      <FieldError :error="form.err" field="name" />
+    </div>
+    <div class="field">
+      <span class="label">Kdy začít znovu od 1</span>
+      <label
+        class="check"
+        title="1. ledna začne počítadlo znovu od 1. Vzor čísla musí obsahovat rok {YYYY} nebo {YY}, jinak by se čísla opakovala."
+      >
+        <input v-model="form.resetYearly" type="checkbox" />
+        každý rok <span class="muted small">(vzor musí obsahovat <code v-pre>{YYYY}</code> nebo <code v-pre>{YY}</code>)</span>
+      </label>
+      <label
+        class="check"
+        title="Každý zákazník má vlastní řadu od 1. Zařízení pak musí mít zákazníka a vzor musí obsahovat jeho kód {CUST}."
+      >
+        <input v-model="form.resetPerCustomer" type="checkbox" />
+        pro každého zákazníka zvlášť
+        <span class="muted small">(zařízení musí mít zákazníka, vzor musí obsahovat <code v-pre>{CUST}</code>)</span>
+      </label>
+      <span class="hint">Bez zaškrtnutí počítá průběžně a nikdy se nenuluje.</span>
+      <FieldError :error="form.err" field="reset_yearly" />
+      <FieldError :error="form.err" field="reset_per_customer" />
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" :disabled="form.busy">Uložit</button>
+      <button type="button" class="btn" @click="form.open = false">Zrušit</button>
+    </div>
+  </form>
+
+  <div class="card table-card">
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Název</th>
+            <th>Číslování</th>
+            <th>Používají typy</th>
+            <th>Poslední vydaná čísla</th>
+            <th>Vytvořeno</th>
+            <th v-if="isAdmin" />
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="c in counters" :key="c.id">
+            <td>{{ c.name }}</td>
+            <td>{{ resetLabel(c) }}</td>
+            <td>
+              <RouterLink
+                v-for="t in c.device_types"
+                :key="t.id"
+                :to="{ name: 'type', params: { id: t.id } }"
+                class="badge"
+                :title="t.name"
+              >
+                {{ t.code }}
+              </RouterLink>
+              <span v-if="!c.device_types.length" class="muted">–</span>
+            </td>
+            <td>
+              <span v-if="!c.values.length" class="muted">–</span>
+              <table v-else class="values">
+                <tr v-if="c.reset_yearly || c.reset_per_customer">
+                  <th v-if="c.reset_yearly">Rok</th>
+                  <th v-if="c.reset_per_customer">Zákazník</th>
+                  <th>Číslo</th>
+                </tr>
+                <tr v-for="v in sortedValues(c)" :key="`${v.year}-${v.customer?.id ?? 0}`">
+                  <td v-if="c.reset_yearly">{{ v.year || '–' }}</td>
+                  <td v-if="c.reset_per_customer">
+                    <span v-if="v.customer" :title="v.customer.name">{{ v.customer.name }}</span>
+                    <span v-else class="muted">–</span>
+                  </td>
+                  <td class="mono">{{ v.value }}</td>
+                </tr>
+              </table>
+            </td>
+            <td class="muted small">{{ fmtDate(c.created_at) }}</td>
+            <td v-if="isAdmin" class="actions">
+              <button type="button" class="btn btn-sm" @click="editCounter(c)">Upravit</button>
+              <button
+                type="button"
+                class="btn btn-sm btn-danger"
+                :disabled="!!c.device_types.length"
+                :title="c.device_types.length ? 'Počítadlo používá typ zařízení' : ''"
+                @click="remove(c)"
+              >
+                Smazat
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div v-if="loading" class="empty">Načítání…</div>
+    <div v-else-if="!counters.length" class="empty">Zatím žádná počítadla – vznikají i při založení typu zařízení.</div>
+  </div>
+</template>
+
+<style scoped>
+.intro {
+  max-width: 820px;
+  margin: 0 0 16px;
+}
+.table-card {
+  padding: 0;
+  overflow: hidden;
+}
+.narrow {
+  max-width: 360px;
+}
+.badge + .badge {
+  margin-left: 4px;
+}
+table.values {
+  border-collapse: collapse;
+  font-size: 0.88em;
+}
+table.values th,
+table.values td {
+  padding: 1px 10px 1px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+table.values th {
+  color: var(--muted);
+  font-weight: 600;
+}
+</style>

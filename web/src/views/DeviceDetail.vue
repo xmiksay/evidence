@@ -58,6 +58,23 @@ const readonly = computed(() => !isEditor.value)
 /** Customer is part of the number → required on create, fixed afterwards. */
 const requiresCustomer = computed(() => !!type.value?.requires_customer)
 const customerLocked = computed(() => !isNew.value && requiresCustomer.value)
+
+/** Number a new device would get (preview, nothing is consumed). */
+const nextNumber = ref('')
+let nextSeq = 0
+watch([typeId, customer], async () => {
+  const my = ++nextSeq
+  if (!isNew.value || !typeId.value) {
+    nextNumber.value = ''
+    return
+  }
+  try {
+    const r = await api.types.nextNumber(typeId.value, customer.value?.id ?? null)
+    if (my === nextSeq) nextNumber.value = r.next
+  } catch {
+    if (my === nextSeq) nextNumber.value = ''
+  }
+})
 const isRootType = computed(() => !!type.value && type.value.allowed_parent_type_ids.length === 0)
 const allowedParentTypes = computed(() =>
   type.value ? types.value.filter((t) => type.value!.allowed_parent_type_ids.includes(t.id)) : [],
@@ -286,7 +303,14 @@ function paramError(key: string): string | undefined {
 
           <div class="field">
             <label for="type">Typ zařízení<span v-if="isNew" class="req">*</span></label>
-            <select v-if="isNew" id="type" v-model="typeId" required :aria-invalid="err?.fields.device_type_id ? 'true' : undefined">
+            <select
+              v-if="isNew"
+              id="type"
+              v-model="typeId"
+              required
+              :aria-invalid="err?.fields.device_type_id ? 'true' : undefined"
+              title="Typ zařízení určuje jeho parametry, povolená nadřazená zařízení a šablonu štítku; po vytvoření ho nelze změnit"
+            >
               <option :value="null" disabled>— vyberte typ —</option>
               <option v-for="t in types" :key="t.id" :value="t.id">{{ t.code }} – {{ t.name }}</option>
             </select>
@@ -299,7 +323,10 @@ function paramError(key: string): string | undefined {
             <span class="label">Číslo</span>
             <div class="mono">{{ device.number }}</div>
           </div>
-          <p v-else class="hint muted small">Číslo bude přiděleno z číselné řady typu při uložení.</p>
+          <div v-else class="field">
+            <span class="label">Číslo</span>
+            <div><span class="mono">{{ nextNumber || '–' }}</span> <span class="muted small">(přidělí se při uložení)</span></div>
+          </div>
 
           <div class="field">
             <label for="desc">Popis</label>
@@ -309,6 +336,7 @@ function paramError(key: string): string | undefined {
               rows="2"
               :disabled="readonly"
               :aria-invalid="err?.fields.description ? 'true' : undefined"
+              title="Volný popis zařízení, např. umístění nebo účel (Rozvaděč R2, 2. patro) – nepovinné"
             />
             <FieldError :error="err" field="description" />
           </div>
@@ -324,6 +352,7 @@ function paramError(key: string): string | undefined {
                   :disabled="readonly"
                   :reload-key="typeId"
                   :invalid="!!err?.fields.parent_id"
+                  :title="`Zařízení, do kterého toto patří (sestava); hledejte podle čísla nebo popisu. Povolené typy: ${allowedParentTypes.map((t) => t.code).join(', ') || '–'}`"
                 />
                 <span class="hint">Povolené typy: {{ allowedParentTypes.map((t) => t.code).join(', ') || '–' }}</span>
               </template>
@@ -337,16 +366,22 @@ function paramError(key: string): string | undefined {
                 :disabled="readonly || customerLocked"
                 :clearable="!requiresCustomer"
                 :invalid="!!err?.fields.customer_id"
+                title="Zákazník, kterému zařízení patří; hledejte podle kódu, názvu nebo IČO (nabízí se jen aktivní zákazníci)"
               />
               <span v-if="customerLocked" class="hint">Zákazník je součástí čísla zařízení a nelze jej změnit.</span>
-              <span v-else-if="requiresCustomer" class="hint">Číselná řada typu vyžaduje zákazníka (je součástí čísla).</span>
+              <span v-else-if="requiresCustomer" class="hint">Typ čísluje podle zákazníka – zákazník je povinný.</span>
               <span v-else-if="isNew && parent" class="hint">Předvyplněno podle nadřazeného zařízení.</span>
               <FieldError :error="err" field="customer_id" />
             </div>
 
             <div class="field">
               <span class="label">Tagy</span>
-              <TagPicker v-model="tagIds" :tags="tags" :disabled="readonly" />
+              <TagPicker
+                v-model="tagIds"
+                :tags="tags"
+                :disabled="readonly"
+                title="Štítky pro třídění a filtrování; začněte psát název tagu a vyberte ho (Enter přidá první nabídku)"
+              />
               <FieldError :error="err" field="tag_ids" />
             </div>
 
@@ -414,7 +449,11 @@ function paramError(key: string): string | undefined {
           <div class="row section-head">
             <h2>Štítek</h2>
             <span class="spacer" />
-            <select v-model="labelTemplate" aria-label="Šablona štítku">
+            <select
+              v-model="labelTemplate"
+              aria-label="Šablona štítku"
+              title="Šablona pro náhled a tisk štítku; Výchozí = výchozí šablona typu zařízení (jinak první přiřazená)"
+            >
               <option :value="null">Výchozí{{ type?.default_template_id ? '' : ' (první)' }}</option>
               <option v-for="t in typeTemplates" :key="t.id" :value="t.id">{{ t.name }} ({{ t.format }})</option>
             </select>

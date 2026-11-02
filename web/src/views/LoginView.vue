@@ -205,6 +205,7 @@ async function cancel() {
               required
               autofocus
               :aria-invalid="err?.fields.username ? 'true' : undefined"
+              title="Vaše uživatelské (přihlašovací) jméno, které vám přidělil správce"
             />
             <span v-if="err?.fields.username" class="field-error">{{ err.fields.username }}</span>
           </div>
@@ -217,6 +218,7 @@ async function cancel() {
               autocomplete="current-password"
               required
               :aria-invalid="err?.fields.password ? 'true' : undefined"
+              title="Vaše heslo k tomuto účtu"
             />
             <span v-if="err?.fields.password" class="field-error">{{ err.fields.password }}</span>
           </div>
@@ -248,6 +250,7 @@ async function cancel() {
               required
               autofocus
               class="code"
+              title="Aktuální 6místný kód z aplikace autentizátoru (např. 123456), nebo jeden ze záložních kódů"
             />
             <span class="hint">Můžete zadat také jeden ze záložních kódů.</span>
           </div>

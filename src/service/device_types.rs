@@ -5,10 +5,20 @@ use sea_orm::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Ctx, audit, series, templates, trimmed};
-use crate::entity::{device, device_type, device_type_parent, device_type_template};
+use super::counters::{self, CounterInput};
+use super::{Ctx, audit, templates, trimmed};
+use crate::entity::{counter, device, device_type, device_type_parent, device_type_template};
 use crate::error::{AppError, AppResult};
+use crate::numbering;
 use crate::params::{self, ParamDef};
+
+#[derive(Serialize)]
+pub struct CounterRef {
+    pub id: i64,
+    pub name: String,
+    pub reset_yearly: bool,
+    pub reset_per_customer: bool,
+}
 
 #[derive(Serialize)]
 pub struct DeviceTypeDto {
@@ -16,8 +26,11 @@ pub struct DeviceTypeDto {
     pub code: String,
     pub name: String,
     pub description: String,
-    pub series_id: i64,
-    /// Devices of this type need a customer (the series numbers by customer).
+    /// Pattern of device numbers, e.g. `A{YYYY}{seq:03}`.
+    pub number_pattern: String,
+    pub counter_id: i64,
+    pub counter: CounterRef,
+    /// Devices of this type need a customer (numbered by customer).
     pub requires_customer: bool,
     pub params: Vec<ParamDef>,
     pub allowed_parent_type_ids: Vec<i64>,
@@ -33,7 +46,14 @@ pub struct DeviceTypeInput {
     pub name: String,
     #[serde(default)]
     pub description: String,
-    pub series_id: i64,
+    pub number_pattern: String,
+    /// Counter the numbers come from; missing = a new counter named after the type.
+    pub counter_id: Option<i64>,
+    /// Resets of the new counter created when `counter_id` is missing.
+    #[serde(default)]
+    pub counter_reset_yearly: bool,
+    #[serde(default)]
+    pub counter_reset_per_customer: bool,
     #[serde(default)]
     pub params: Value,
     #[serde(default)]
@@ -67,18 +87,18 @@ pub async fn dto<C: ConnectionTrait>(db: &C, t: device_type::Model) -> AppResult
         .order_by_asc(device_type_template::Column::TemplateId)
         .all(db)
         .await?;
-    let requires_customer = match crate::entity::number_series::Entity::find_by_id(t.series_id)
+    let c = counter::Entity::find_by_id(t.counter_id)
         .one(db)
         .await?
-    {
-        Some(s) => match crate::entity::counter::Entity::find_by_id(s.counter_id).one(db).await? {
-            Some(c) => crate::numbering::requires_customer(&s.pattern, (&c).into()),
-            None => false,
-        },
-        None => false,
-    };
+        .ok_or_else(|| AppError::not_found("počítadlo"))?;
     Ok(DeviceTypeDto {
-        requires_customer,
+        requires_customer: numbering::requires_customer(&t.number_pattern, (&c).into()),
+        counter: CounterRef {
+            id: c.id,
+            name: c.name,
+            reset_yearly: c.reset_yearly,
+            reset_per_customer: c.reset_per_customer,
+        },
         allowed_parent_type_ids: allowed_parents(db, t.id).await?,
         template_ids: tpls.iter().map(|x| x.template_id).collect(),
         default_template_id: tpls.iter().find(|x| x.is_default).map(|x| x.template_id),
@@ -87,7 +107,8 @@ pub async fn dto<C: ConnectionTrait>(db: &C, t: device_type::Model) -> AppResult
         code: t.code,
         name: t.name,
         description: t.description,
-        series_id: t.series_id,
+        number_pattern: t.number_pattern,
+        counter_id: t.counter_id,
         created_at: t.created_at.to_rfc3339(),
         updated_at: t.updated_at.to_rfc3339(),
     })
@@ -174,18 +195,90 @@ async fn write_links<C: ConnectionTrait>(db: &C, ctx: &Ctx, type_id: i64, input:
     Ok(())
 }
 
+/// The counter of the type (an existing one or a new one named after the type) with the
+/// pattern validated against it.
+async fn numbering_of<C: ConnectionTrait>(
+    db: &C,
+    ctx: &Ctx,
+    type_id: Option<i64>,
+    code: &str,
+    input: &DeviceTypeInput,
+) -> AppResult<(counter::Model, String)> {
+    let pattern = trimmed(&input.number_pattern, "number_pattern")?;
+    let counter = match input.counter_id {
+        Some(id) => counters::find(db, ctx, id)
+            .await
+            .map_err(|_| AppError::field("counter_id", "počítadlo neexistuje"))?,
+        None => {
+            let new = CounterInput {
+                name: free_counter_name(db, ctx, code).await?,
+                reset_yearly: input.counter_reset_yearly,
+                reset_per_customer: input.counter_reset_per_customer,
+            };
+            numbering::validate_pattern(&pattern, new.reset()).map_err(rename_pattern_field)?;
+            counters::insert(db, ctx, new).await?
+        }
+    };
+    numbering::validate_pattern(&pattern, (&counter).into()).map_err(rename_pattern_field)?;
+    // two counters behind one pattern hand out the same numbers twice
+    let mut clash = device_type::Entity::find()
+        .filter(device_type::Column::NamespaceId.eq(ctx.ns_id()))
+        .filter(device_type::Column::NumberPattern.eq(pattern.as_str()))
+        .filter(device_type::Column::CounterId.ne(counter.id));
+    if let Some(id) = type_id {
+        clash = clash.filter(device_type::Column::Id.ne(id));
+    }
+    if let Some(o) = clash.one(db).await? {
+        return Err(AppError::field(
+            "number_pattern",
+            format!(
+                "typ {} má stejný vzor s jiným počítadlem, čísla by se opakovala – použijte jeho počítadlo nebo jiný vzor",
+                o.code
+            ),
+        ));
+    }
+    Ok((counter, pattern))
+}
+
+fn rename_pattern_field(e: AppError) -> AppError {
+    match e {
+        AppError::Validation { fields, .. } => {
+            AppError::field("number_pattern", fields.into_values().next().unwrap_or_default())
+        }
+        e => e,
+    }
+}
+
+/// `code`, or `code-2`, `code-3`… when a counter of that name exists.
+async fn free_counter_name<C: ConnectionTrait>(db: &C, ctx: &Ctx, code: &str) -> AppResult<String> {
+    let taken: Vec<String> = counter::Entity::find()
+        .filter(counter::Column::NamespaceId.eq(ctx.ns_id()))
+        .all(db)
+        .await?
+        .into_iter()
+        .map(|c| c.name)
+        .collect();
+    let mut name = code.to_string();
+    let mut n = 1;
+    while taken.contains(&name) {
+        n += 1;
+        name = format!("{code}-{n}");
+    }
+    Ok(name)
+}
+
 pub async fn create(ctx: &Ctx, input: DeviceTypeInput) -> AppResult<DeviceTypeDto> {
     let txn = ctx.db.begin().await?;
-    series::find(&txn, ctx, input.series_id)
-        .await
-        .map_err(|_| AppError::field("series_id", "řada neexistuje"))?;
+    let code = trimmed(&input.code, "code")?;
+    let (counter, pattern) = numbering_of(&txn, ctx, None, &code, &input).await?;
     let now = chrono::Utc::now();
     let m = device_type::ActiveModel {
         namespace_id: Set(ctx.ns_id()),
-        code: Set(trimmed(&input.code, "code")?),
+        code: Set(code),
         name: Set(trimmed(&input.name, "name")?),
         description: Set(input.description.clone()),
-        series_id: Set(input.series_id),
+        counter_id: Set(counter.id),
+        number_pattern: Set(pattern),
         params: Set(schema(&input.params)?),
         created_at: Set(now.into()),
         updated_at: Set(now.into()),
@@ -204,14 +297,14 @@ pub async fn update(ctx: &Ctx, id: i64, input: DeviceTypeInput) -> AppResult<Dev
     let txn = ctx.db.begin().await?;
     let current = find(&txn, ctx, id).await?;
     let before = dto(&txn, current.clone()).await?;
-    series::find(&txn, ctx, input.series_id)
-        .await
-        .map_err(|_| AppError::field("series_id", "řada neexistuje"))?;
+    let code = trimmed(&input.code, "code")?;
+    let (counter, pattern) = numbering_of(&txn, ctx, Some(id), &code, &input).await?;
     let mut am: device_type::ActiveModel = current.into();
-    am.code = Set(trimmed(&input.code, "code")?);
+    am.code = Set(code);
     am.name = Set(trimmed(&input.name, "name")?);
     am.description = Set(input.description.clone());
-    am.series_id = Set(input.series_id);
+    am.counter_id = Set(counter.id);
+    am.number_pattern = Set(pattern);
     am.params = Set(schema(&input.params)?);
     am.updated_at = Set(chrono::Utc::now().into());
     let m = am.update(&txn).await?;
@@ -252,4 +345,10 @@ pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
     )
     .await?;
     Ok(())
+}
+
+/// The number the next device of this type would get (does not consume it).
+pub async fn next_number(ctx: &Ctx, id: i64, customer_id: Option<i64>) -> AppResult<String> {
+    let t = find(&ctx.db, ctx, id).await?;
+    counters::preview(ctx, t.counter_id, &t.number_pattern, customer_id).await
 }

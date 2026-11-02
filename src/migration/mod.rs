@@ -35,7 +35,7 @@ mod m20261102_000001_init {
                 .get_connection()
                 .execute_unprepared(
                     "DROP TABLE IF EXISTS audit_log, device_tags, devices, device_type_templates, \
-                     device_type_parents, device_types, label_templates, number_series, \
+                     device_type_parents, device_types, label_templates, \
                      counter_values, counters, tags, customers, auth_flows, api_tokens, sessions, webauthn_credentials, \
                      recovery_codes, user_totp, user_identities, identity_providers, users, \
                      namespaces CASCADE",

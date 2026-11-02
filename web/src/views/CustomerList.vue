@@ -105,54 +105,108 @@ async function remove(c: Customer) {
     <div class="form-grid">
       <div class="field">
         <label for="c-code">Kód<span class="req">*</span></label>
-        <input id="c-code" v-model="form.data.code" type="text" class="mono" required pattern="[A-Za-z0-9_\-]+" maxlength="32" />
+        <input
+          id="c-code"
+          v-model="form.data.code"
+          type="text"
+          class="mono"
+          required
+          pattern="[A-Za-z0-9_\-]+"
+          maxlength="32"
+          title="Kód zákazníka, krátký a jedinečný (A–Z, 0–9, _ -), např. ACME – vkládá se do čísel zařízení přes {CUST}"
+        />
         <span class="hint">Krátký kód (A–Z, 0–9, _ -), vkládá se do čísel přes <code>{CUST}</code>.</span>
         <FieldError :error="form.err" field="code" />
       </div>
       <div class="field">
         <label for="c-name">Název<span class="req">*</span></label>
-        <input id="c-name" v-model="form.data.name" type="text" required />
+        <input
+          id="c-name"
+          v-model="form.data.name"
+          type="text"
+          required
+          title="Celý název zákazníka nebo firmy, např. ACME s.r.o."
+        />
         <FieldError :error="form.err" field="name" />
       </div>
       <div class="field">
         <label for="c-ico">IČO</label>
-        <input id="c-ico" v-model="form.data.ico" type="text" inputmode="numeric" />
+        <input
+          id="c-ico"
+          v-model="form.data.ico"
+          type="text"
+          inputmode="numeric"
+          title="Identifikační číslo osoby (8 číslic), např. 12345678 – nepovinné"
+        />
         <FieldError :error="form.err" field="ico" />
       </div>
       <div class="field">
         <label for="c-dic">DIČ</label>
-        <input id="c-dic" v-model="form.data.dic" type="text" />
+        <input
+          id="c-dic"
+          v-model="form.data.dic"
+          type="text"
+          title="Daňové identifikační číslo včetně předpony státu, např. CZ12345678 – nepovinné"
+        />
         <FieldError :error="form.err" field="dic" />
       </div>
       <div class="field">
         <label for="c-contact">Kontaktní osoba</label>
-        <input id="c-contact" v-model="form.data.contact_person" type="text" />
+        <input
+          id="c-contact"
+          v-model="form.data.contact_person"
+          type="text"
+          title="Jméno osoby, se kterou u zákazníka jednáte, např. Jan Novák – nepovinné"
+        />
         <FieldError :error="form.err" field="contact_person" />
       </div>
       <div class="field">
         <label for="c-email">E-mail</label>
-        <input id="c-email" v-model="form.data.email" type="email" />
+        <input
+          id="c-email"
+          v-model="form.data.email"
+          type="email"
+          title="Kontaktní e-mail zákazníka, např. servis@acme.cz – nepovinné"
+        />
         <FieldError :error="form.err" field="email" />
       </div>
       <div class="field">
         <label for="c-phone">Telefon</label>
-        <input id="c-phone" v-model="form.data.phone" type="text" inputmode="tel" />
+        <input
+          id="c-phone"
+          v-model="form.data.phone"
+          type="text"
+          inputmode="tel"
+          title="Kontaktní telefon, např. +420 123 456 789 – nepovinné"
+        />
         <FieldError :error="form.err" field="phone" />
       </div>
       <div class="field">
         <span class="label">Stav</span>
-        <label class="check"><input v-model="form.data.active" type="checkbox" /> Aktivní</label>
+        <label class="check" title="Aktivního zákazníka lze přiřadit k zařízení; neaktivní se v nabídce výběru nezobrazuje">
+          <input v-model="form.data.active" type="checkbox" /> Aktivní
+        </label>
       </div>
     </div>
     <div class="grid-2">
       <div class="field">
         <label for="c-address">Adresa</label>
-        <textarea id="c-address" v-model="form.data.address" rows="3" />
+        <textarea
+          id="c-address"
+          v-model="form.data.address"
+          rows="3"
+          title="Poštovní adresa zákazníka, víceřádkově (ulice, PSČ a město) – nepovinné"
+        />
         <FieldError :error="form.err" field="address" />
       </div>
       <div class="field">
         <label for="c-note">Poznámka</label>
-        <textarea id="c-note" v-model="form.data.note" rows="3" />
+        <textarea
+          id="c-note"
+          v-model="form.data.note"
+          rows="3"
+          title="Libovolná interní poznámka k zákazníkovi – nepovinné"
+        />
         <FieldError :error="form.err" field="note" />
       </div>
     </div>
@@ -163,8 +217,14 @@ async function remove(c: Customer) {
   </form>
 
   <div class="card filters">
-    <input v-model="q" type="search" placeholder="Hledat kód, název nebo IČO…" class="search" />
-    <select v-model="activeFilter" aria-label="Stav">
+    <input
+      v-model="q"
+      type="search"
+      placeholder="Hledat kód, název nebo IČO…"
+      class="search"
+      title="Filtr seznamu: část kódu, názvu nebo IČO zákazníka"
+    />
+    <select v-model="activeFilter" aria-label="Stav" title="Zobrazit aktivní, neaktivní, nebo všechny zákazníky">
       <option value="true">Jen aktivní</option>
       <option value="false">Jen neaktivní</option>
       <option value="">Všichni</option>

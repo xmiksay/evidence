@@ -11,15 +11,13 @@ use crate::auth::pat;
 use crate::config::{DbArgs, ServeArgs};
 use crate::error::{AppError, AppResult};
 use crate::migration::Migrator;
-use crate::service::{
-    self, Ctx, counters, customers, device_types, devices, idps, namespaces, series, tags, templates, users,
-};
+use crate::service::{self, Ctx, counters, customers, device_types, devices, idps, namespaces, tags, templates, users};
 
 #[derive(Parser)]
 #[command(
     name = "evidence",
     version = crate::VERSION,
-    about = "Evidence výroby – číselné řady, zařízení, typy, štítky"
+    about = "Evidence výroby – zařízení, typy, počítadla, štítky"
 )]
 pub struct Cli {
     #[command(flatten)]
@@ -48,10 +46,8 @@ pub enum Command {
     Tag(Scoped<TagCmd>),
     /// Personal access tokens (Bearer for the REST API and MCP)
     Token(Scoped<TokenCmd>),
-    /// Counters behind number series
+    /// Counters that number devices (shared by device types)
     Counter(Scoped<CounterCmd>),
-    /// Number series
-    Series(Scoped<SeriesCmd>),
     /// Device types
     Type(Scoped<TypeCmd>),
     /// Label templates
@@ -293,37 +289,6 @@ pub enum CounterCmd {
 }
 
 #[derive(Subcommand)]
-pub enum SeriesCmd {
-    List,
-    /// Create a series; without --counter it gets its own counter
-    Create {
-        #[arg(long)]
-        code: String,
-        #[arg(long)]
-        name: String,
-        /// e.g. "A{YYYY}{seq:03}"
-        #[arg(long)]
-        pattern: String,
-        /// Shared counter (by name)
-        #[arg(long)]
-        counter: Option<String>,
-        /// Private counter restarts every year
-        #[arg(long, conflicts_with = "counter")]
-        yearly: bool,
-        /// Private counter restarts for every customer
-        #[arg(long, conflicts_with = "counter")]
-        per_customer: bool,
-    },
-    /// Next number without consuming it
-    Preview {
-        code: String,
-        /// Customer code
-        #[arg(long)]
-        customer: Option<String>,
-    },
-}
-
-#[derive(Subcommand)]
 pub enum TypeCmd {
     List,
     Show {
@@ -337,9 +302,18 @@ pub enum TypeCmd {
         name: String,
         #[arg(long, default_value = "")]
         description: String,
-        /// Series code
+        /// Number pattern, e.g. "A{YYYY}{seq:03}"
         #[arg(long)]
-        series: String,
+        pattern: String,
+        /// Counter (by name); without it the type gets a new counter named after it
+        #[arg(long)]
+        counter: Option<String>,
+        /// The new counter restarts every year
+        #[arg(long, conflicts_with = "counter")]
+        yearly: bool,
+        /// The new counter numbers every customer separately
+        #[arg(long, conflicts_with = "counter")]
+        per_customer: bool,
         /// JSON file with the params schema (array of param definitions)
         #[arg(long)]
         params: Option<PathBuf>,
@@ -349,6 +323,13 @@ pub enum TypeCmd {
         /// Template names (comma separated), the first one is the default
         #[arg(long, value_delimiter = ',')]
         templates: Vec<String>,
+    },
+    /// Number the next device of the type would get (nothing is consumed)
+    Next {
+        code: String,
+        /// Customer code
+        #[arg(long)]
+        customer: Option<String>,
     },
     Delete {
         code: String,
@@ -896,58 +877,6 @@ async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
                 ),
             }
         }
-        Command::Series(Scoped { ns, cmd }) => {
-            let ctx = ctx(&db, &ns).await?;
-            match cmd {
-                SeriesCmd::List => print(&series::list(&ctx).await?),
-                SeriesCmd::Create {
-                    code,
-                    name,
-                    pattern,
-                    counter,
-                    yearly,
-                    per_customer,
-                } => {
-                    let counter_id = match counter {
-                        Some(n) => Some(
-                            counters::list(&ctx)
-                                .await?
-                                .into_iter()
-                                .find(|c| c.name == n)
-                                .ok_or_else(|| AppError::NotFound(format!("čítač {n} nenalezen")))?
-                                .id,
-                        ),
-                        None => None,
-                    };
-                    print(
-                        &series::create(
-                            &ctx,
-                            series::SeriesInput {
-                                code,
-                                name,
-                                pattern,
-                                counter_id,
-                                counter_reset_yearly: yearly,
-                                counter_reset_per_customer: per_customer,
-                            },
-                        )
-                        .await?,
-                    );
-                }
-                SeriesCmd::Preview { code, customer } => {
-                    let s = series::list(&ctx)
-                        .await?
-                        .into_iter()
-                        .find(|s| s.code == code)
-                        .ok_or_else(|| AppError::NotFound(format!("řada {code} nenalezena")))?;
-                    let customer_id = match customer {
-                        Some(c) => Some(customers::find_by_code(&ctx, &c).await?.id),
-                        None => None,
-                    };
-                    println!("{}", series::preview(&ctx, s.id, customer_id).await?);
-                }
-            }
-        }
         Command::Type(Scoped { ns, cmd }) => {
             let ctx = ctx(&db, &ns).await?;
             match cmd {
@@ -957,18 +886,28 @@ async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
                     code,
                     name,
                     description,
-                    series: series_code,
+                    pattern,
+                    counter,
+                    yearly,
+                    per_customer,
                     params,
                     parents,
                     templates: tpl_names,
                 } => {
-                    let series_id = series::list(&ctx)
-                        .await?
-                        .into_iter()
-                        .find(|s| s.code == series_code)
-                        .ok_or_else(|| AppError::NotFound(format!("řada {series_code} nenalezena")))?
-                        .id;
                     let existing = type_by_code(&ctx, &code).await.ok();
+                    let counter_id = match counter {
+                        Some(n) => Some(
+                            counters::list(&ctx)
+                                .await?
+                                .into_iter()
+                                .find(|c| c.name == n)
+                                .ok_or_else(|| AppError::NotFound(format!("počítadlo {n} nenalezeno")))?
+                                .id,
+                        ),
+                        // replacing a type keeps its counter unless resets are given
+                        None if !yearly && !per_customer => existing.as_ref().map(|t| t.counter_id),
+                        None => None,
+                    };
                     let params = match params {
                         Some(p) => serde_json::from_str(&std::fs::read_to_string(p).map_err(anyhow::Error::from)?)
                             .map_err(|e| AppError::field("params", e.to_string()))?,
@@ -994,7 +933,10 @@ async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
                         code: code.clone(),
                         name,
                         description,
-                        series_id,
+                        number_pattern: pattern,
+                        counter_id,
+                        counter_reset_yearly: yearly,
+                        counter_reset_per_customer: per_customer,
                         params,
                         allowed_parent_type_ids,
                         default_template_id: template_ids.first().copied(),
@@ -1015,7 +957,10 @@ async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
                                 code: out.code.clone(),
                                 name: out.name.clone(),
                                 description: out.description.clone(),
-                                series_id: out.series_id,
+                                number_pattern: out.number_pattern.clone(),
+                                counter_id: Some(out.counter_id),
+                                counter_reset_yearly: false,
+                                counter_reset_per_customer: false,
                                 params: serde_json::to_value(&out.params).unwrap(),
                                 allowed_parent_type_ids: ids,
                                 template_ids: out.template_ids.clone(),
@@ -1025,6 +970,14 @@ async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
                         .await?;
                     }
                     print(&out);
+                }
+                TypeCmd::Next { code, customer } => {
+                    let t = type_by_code(&ctx, &code).await?;
+                    let customer_id = match customer {
+                        Some(c) => Some(customers::find_by_code(&ctx, &c).await?.id),
+                        None => None,
+                    };
+                    println!("{}", device_types::next_number(&ctx, t.id, customer_id).await?);
                 }
                 TypeCmd::Delete { code } => {
                     let t = type_by_code(&ctx, &code).await?;

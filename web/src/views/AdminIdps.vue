@@ -129,23 +129,51 @@ async function copy(text: string) {
     <div class="form-grid">
       <div class="field">
         <label for="i-slug">Identifikátor (slug)<span class="req">*</span></label>
-        <input id="i-slug" v-model="form.data.slug" type="text" required pattern="[a-z0-9_\-]+" placeholder="google" />
+        <input
+          id="i-slug"
+          v-model="form.data.slug"
+          type="text"
+          required
+          pattern="[a-z0-9_\-]+"
+          placeholder="google"
+          title="Krátký jedinečný identifikátor do URL, jen malá písmena, číslice, _ a -, např. google"
+        />
         <span class="hint">Login URL: /api/auth/oidc/{{ form.data.slug || '…' }}/start</span>
         <FieldError :error="form.err" field="slug" />
       </div>
       <div class="field">
         <label for="i-name">Název (tlačítko)<span class="req">*</span></label>
-        <input id="i-name" v-model="form.data.name" type="text" required placeholder="Google Workspace" />
+        <input
+          id="i-name"
+          v-model="form.data.name"
+          type="text"
+          required
+          placeholder="Google Workspace"
+          title="Text tlačítka na přihlašovací stránce (Přihlásit přes …), např. Google Workspace"
+        />
         <FieldError :error="form.err" field="name" />
       </div>
       <div class="field">
         <label for="i-issuer">Issuer URL<span class="req">*</span></label>
-        <input id="i-issuer" v-model="form.data.issuer_url" type="url" required placeholder="https://accounts.google.com" />
+        <input
+          id="i-issuer"
+          v-model="form.data.issuer_url"
+          type="url"
+          required
+          placeholder="https://accounts.google.com"
+          title="Adresa OIDC vydavatele (bez /.well-known/openid-configuration), např. https://accounts.google.com"
+        />
         <FieldError :error="form.err" field="issuer_url" />
       </div>
       <div class="field">
         <label for="i-client">Client ID<span class="req">*</span></label>
-        <input id="i-client" v-model="form.data.client_id" type="text" required />
+        <input
+          id="i-client"
+          v-model="form.data.client_id"
+          type="text"
+          required
+          title="Client ID aplikace zaregistrované u poskytovatele (s výše uvedenou Redirect URI)"
+        />
         <FieldError :error="form.err" field="client_id" />
       </div>
       <div class="field">
@@ -156,22 +184,37 @@ async function copy(text: string) {
           type="password"
           autocomplete="new-password"
           :placeholder="form.hasSecret ? '•••••• (uloženo – prázdné = beze změny)' : ''"
+          title="Client secret aplikace od poskytovatele; při úpravě nechte prázdné, pokud ho neměníte"
         />
         <FieldError :error="form.err" field="client_secret" />
       </div>
       <div class="field">
         <label for="i-scopes">Scopes</label>
-        <input id="i-scopes" v-model="form.data.scopes" type="text" />
+        <input
+          id="i-scopes"
+          v-model="form.data.scopes"
+          type="text"
+          title="Požadované OIDC scopes oddělené mezerou, musí obsahovat openid, např. openid profile email"
+        />
         <FieldError :error="form.err" field="scopes" />
       </div>
       <div class="field">
         <label for="i-claim">Claim s uživatelským jménem</label>
-        <input id="i-claim" v-model="form.data.username_claim" type="text" />
+        <input
+          id="i-claim"
+          v-model="form.data.username_claim"
+          type="text"
+          title="Claim z ID tokenu použitý jako uživatelské jméno: preferred_username (výchozí), email, sub nebo name"
+        />
         <FieldError :error="form.err" field="username_claim" />
       </div>
       <div class="field">
         <label for="i-role">Výchozí role nových uživatelů</label>
-        <select id="i-role" v-model="form.data.default_role">
+        <select
+          id="i-role"
+          v-model="form.data.default_role"
+          title="Role, kterou dostane automaticky založený uživatel při prvním přihlášení přes tohoto poskytovatele"
+        >
           <option value="viewer">{{ ROLE_LABELS.viewer }}</option>
           <option value="editor">{{ ROLE_LABELS.editor }}</option>
           <option value="admin">{{ ROLE_LABELS.admin }}</option>
@@ -180,11 +223,21 @@ async function copy(text: string) {
       </div>
     </div>
     <div class="row checks">
-      <label class="check"><input v-model="form.data.enabled" type="checkbox" /> Povoleno</label>
-      <label class="check">
+      <label class="check" title="Zaškrtnuto: poskytovatel se nabízí na přihlašovací stránce a lze se přes něj přihlásit">
+        <input v-model="form.data.enabled" type="checkbox" /> Povoleno
+      </label>
+      <label
+        class="check"
+        title="Zaškrtnuto: neznámý uživatel se při prvním přihlášení automaticky založí s výchozí rolí; jinak ho musí založit a propojit administrátor"
+      >
         <input v-model="form.data.auto_provision" type="checkbox" /> Automaticky zakládat uživatele
       </label>
-      <label class="check"><input v-model="form.data.require_mfa" type="checkbox" /> Vyžadovat druhý faktor</label>
+      <label
+        class="check"
+        title="Zaškrtnuto: i po přihlášení přes tohoto poskytovatele je nutné ověření TOTP nebo passkey (jinak se spoléhá na poskytovatele)"
+      >
+        <input v-model="form.data.require_mfa" type="checkbox" /> Vyžadovat druhý faktor
+      </label>
     </div>
     <div class="form-actions">
       <button class="btn btn-primary" :disabled="form.busy">Uložit</button>

@@ -3,13 +3,40 @@ import { computed } from 'vue'
 import type { ParamDef, ParamValue } from '../api'
 
 const props = withDefaults(
-  defineProps<{ def: ParamDef; modelValue: ParamValue | undefined; error?: string; disabled?: boolean }>(),
-  { error: undefined, disabled: false },
+  defineProps<{
+    def: ParamDef
+    modelValue: ParamValue | undefined
+    error?: string
+    disabled?: boolean
+    /** Hover hint; by default built from the definition (description, type, unit). */
+    title?: string
+  }>(),
+  { error: undefined, disabled: false, title: undefined },
 )
 const emit = defineEmits<{ 'update:modelValue': [ParamValue] }>()
 
 const id = computed(() => `param-${props.def.key}`)
 const invalid = computed(() => (props.error ? 'true' : undefined))
+
+const TYPE_HINT: Record<string, string> = {
+  text: 'text',
+  number: 'číslo, desetinná místa s tečkou (např. 12.5)',
+  integer: 'celé číslo (např. 42)',
+  date: 'datum, vyberte v kalendáři nebo zapište',
+  enum: 'vyberte jednu z povolených hodnot',
+  bool: 'zaškrtněte = ano, nezaškrtnuté = ne',
+}
+const hint = computed(() => {
+  if (props.title) return props.title
+  const d = props.def
+  const parts: string[] = []
+  parts.push(d.description?.trim() || d.label || d.key)
+  const t = [TYPE_HINT[d.type] ?? d.type]
+  if (d.unit) t.push(`v jednotkách ${d.unit}`)
+  parts.push(t.join(', '))
+  if (d.required) parts.push('povinné')
+  return parts.join(' – ')
+})
 
 const textValue = computed(() => {
   const v = props.modelValue
@@ -39,7 +66,7 @@ function onBool(e: Event) {
       {{ def.label || def.key }}<span v-if="def.required" class="req" title="Povinné">*</span>
       <span v-if="def.unit" class="muted unit">[{{ def.unit }}]</span>
     </label>
-    <label v-else class="check">
+    <label v-else class="check" :title="hint">
       <input :id="id" type="checkbox" :checked="modelValue === true" :disabled="disabled" @change="onBool" />
       <span>
         <strong>{{ def.label || def.key }}</strong><span v-if="def.required" class="req" title="Povinné">*</span>
@@ -55,6 +82,7 @@ function onBool(e: Event) {
         :required="def.required"
         :disabled="disabled"
         :aria-invalid="invalid"
+        :title="hint"
         @input="onNumber"
       />
       <span v-if="def.unit" class="muted">{{ def.unit }}</span>
@@ -67,6 +95,7 @@ function onBool(e: Event) {
       :required="def.required"
       :disabled="disabled"
       :aria-invalid="invalid"
+      :title="hint"
       @input="onText"
     />
     <select
@@ -76,6 +105,7 @@ function onBool(e: Event) {
       :required="def.required"
       :disabled="disabled"
       :aria-invalid="invalid"
+      :title="hint"
       @change="onText"
     >
       <option value="">{{ def.required ? '— vyberte —' : '— nevyplněno —' }}</option>
@@ -89,6 +119,7 @@ function onBool(e: Event) {
         :required="def.required"
         :disabled="disabled"
         :aria-invalid="invalid"
+        :title="hint"
         @input="onText"
       />
       <span v-if="def.unit" class="muted">{{ def.unit }}</span>

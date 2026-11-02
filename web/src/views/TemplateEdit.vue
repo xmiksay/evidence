@@ -12,7 +12,7 @@ const SAMPLE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height=
   <rect width="50" height="30" fill="white"/>
   <text x="2" y="6" font-size="4" font-family="sans-serif" font-weight="bold">{{ device.number }}</text>
   <text x="2" y="11" font-size="3" font-family="sans-serif">{{ device.device_type.name }}</text>
-  <g transform="translate(30 10) scale(0.18)">{{ device.number | qr }}</g>
+  {{ device.number | qr(size=18, x=30, y=10) }}
 </svg>
 `
 
@@ -20,7 +20,7 @@ const SAMPLE_HTML = `<div style="font-family: sans-serif; padding: 2mm">
   <strong>{{ device.number }}</strong><br>
   {{ device.device_type.name }}<br>
   {% for k, v in device.params | items %}{{ k }}: {{ v }}<br>{% endfor %}
-  {{ device.number | qr }}
+  {{ device.number | qr(size='18mm') }}
 </div>
 `
 const route = useRoute()
@@ -99,6 +99,7 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
+  void runPreview()
 })
 
 function clearSvgUrl() {
@@ -107,11 +108,16 @@ function clearSvgUrl() {
 }
 
 async function runPreview() {
-  if (!previewDevice.value) return
   const my = ++previewSeq
   previewing.value = true
   try {
-    const out = await api.templates.preview({ format: format.value, body: body.value, device_id: previewDevice.value.id })
+    const out = await api.templates.preview({
+      format: format.value,
+      body: body.value,
+      device_id: previewDevice.value?.id ?? null,
+      width_mm: Number(widthMm.value) || null,
+      height_mm: Number(heightMm.value) || null,
+    })
     if (my !== previewSeq) return
     previewErr.value = ''
     if (format.value === 'svg') {
@@ -131,8 +137,9 @@ async function runPreview() {
 
 const debouncedPreview = useDebounce(runPreview, 500)
 
-watch([body, format], () => debouncedPreview())
+watch([body, format, widthMm, heightMm], () => debouncedPreview())
 watch(previewDevice, (d) => {
+  if (loading.value) return
   if (d) {
     try {
       localStorage.setItem('evidence.previewDevice', String(d.id))
@@ -225,12 +232,12 @@ async function remove() {
           <div class="form-grid">
             <div class="field">
               <label for="t-name">Název<span class="req">*</span></label>
-              <input id="t-name" v-model="name" type="text" required />
+              <input id="t-name" v-model="name" type="text" required title="Jedinečný název šablony, např. Štítek 50×30 – vybírá se podle něj u typu zařízení a při tisku" />
               <FieldError :error="err" field="name" />
             </div>
             <div class="field">
               <label for="t-format">Formát</label>
-              <select id="t-format" v-model="format">
+              <select id="t-format" v-model="format" title="SVG: přesný vektorový štítek (doporučeno pro tisk). HTML: volné rozvržení jako webová stránka.">
                 <option value="svg">SVG</option>
                 <option value="html">HTML</option>
               </select>
@@ -238,12 +245,12 @@ async function remove() {
             </div>
             <div class="field">
               <label for="t-w">Šířka [mm]<span class="req">*</span></label>
-              <input id="t-w" v-model.number="widthMm" type="number" min="1" step="any" required />
+              <input id="t-w" v-model.number="widthMm" type="number" min="1" step="any" required title="Šířka štítku v milimetrech, např. 50 – použije se při tisku a v náhledu" />
               <FieldError :error="err" field="width_mm" />
             </div>
             <div class="field">
               <label for="t-h">Výška [mm]<span class="req">*</span></label>
-              <input id="t-h" v-model.number="heightMm" type="number" min="1" step="any" required />
+              <input id="t-h" v-model.number="heightMm" type="number" min="1" step="any" required title="Výška štítku v milimetrech, např. 30 – použije se při tisku a v náhledu" />
               <FieldError :error="err" field="height_mm" />
             </div>
           </div>
@@ -264,6 +271,7 @@ async function remove() {
             autocapitalize="off"
             autocomplete="off"
             :readonly="!isAdmin"
+            title="Šablona MiniJinja: SVG nebo HTML s proměnnými jako {{ device.number }}; náhled vpravo se překresluje při psaní"
             :aria-invalid="err?.fields.body ? 'true' : undefined"
             @keydown="onKeydown"
           />
@@ -288,11 +296,15 @@ async function remove() {
           </div>
           <div class="field preview-device">
             <span class="label">Zařízení pro náhled</span>
-            <RefPicker v-model="previewDevice" :search="searchDevices" />
+            <RefPicker
+              v-model="previewDevice"
+              :search="searchDevices"
+              title="Zařízení, jehož data se dosadí do náhledu (nic se neukládá); bez výběru se použijí ukázková data"
+            />
+            <span v-if="!previewDevice" class="hint">Bez zařízení se náhled vykreslí s ukázkovými daty.</span>
           </div>
-          <div v-if="!previewDevice" class="muted">Vyberte zařízení pro náhled.</div>
-          <pre v-else-if="previewErr" class="preview-error">{{ previewErr }}</pre>
-          <div v-if="previewDevice" class="preview-box" :class="{ stale: !!previewErr }">
+          <pre v-if="previewErr" class="preview-error">{{ previewErr }}</pre>
+          <div class="preview-box" :class="{ stale: !!previewErr }">
             <img v-if="format === 'svg' && previewSvgUrl" :src="previewSvgUrl" alt="Náhled štítku" />
             <iframe v-else-if="format === 'html' && previewHtml" :srcdoc="previewHtml" title="Náhled štítku" sandbox="" />
           </div>

@@ -4,8 +4,9 @@ use sea_orm::{
 use serde::{Deserialize, Serialize};
 
 use super::customers::{self, CustomerRef};
+use super::devices::TypeRef;
 use super::{Ctx, audit, trimmed};
-use crate::entity::{counter, counter_value, number_series};
+use crate::entity::{counter, counter_value, device_type};
 use crate::error::{AppError, AppResult};
 use crate::numbering::{self, Reset};
 
@@ -23,6 +24,8 @@ pub struct CounterDto {
     pub reset_yearly: bool,
     pub reset_per_customer: bool,
     pub values: Vec<CounterValue>,
+    /// Device types numbered from this counter.
+    pub device_types: Vec<TypeRef>,
     pub created_at: String,
 }
 
@@ -36,7 +39,7 @@ pub struct CounterInput {
 }
 
 impl CounterInput {
-    fn reset(&self) -> Reset {
+    pub fn reset(&self) -> Reset {
         Reset {
             yearly: self.reset_yearly,
             per_customer: self.reset_per_customer,
@@ -60,7 +63,17 @@ pub async fn dto<C: ConnectionTrait>(db: &C, c: counter::Model) -> AppResult<Cou
             value: v.value,
         })
         .collect();
+    let device_types = users(db, c.id)
+        .await?
+        .into_iter()
+        .map(|t| TypeRef {
+            id: t.id,
+            code: t.code,
+            name: t.name,
+        })
+        .collect();
     Ok(CounterDto {
+        device_types,
         id: c.id,
         name: c.name,
         reset_yearly: c.reset_yearly,
@@ -70,12 +83,21 @@ pub async fn dto<C: ConnectionTrait>(db: &C, c: counter::Model) -> AppResult<Cou
     })
 }
 
+/// Device types numbered from the counter.
+async fn users<C: ConnectionTrait>(db: &C, counter_id: i64) -> AppResult<Vec<device_type::Model>> {
+    Ok(device_type::Entity::find()
+        .filter(device_type::Column::CounterId.eq(counter_id))
+        .order_by_asc(device_type::Column::Code)
+        .all(db)
+        .await?)
+}
+
 pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<counter::Model> {
     counter::Entity::find_by_id(id)
         .filter(counter::Column::NamespaceId.eq(ctx.ns_id()))
         .one(db)
         .await?
-        .ok_or_else(|| AppError::not_found("čítač"))
+        .ok_or_else(|| AppError::not_found("počítadlo"))
 }
 
 pub async fn list(ctx: &Ctx) -> AppResult<Vec<CounterDto>> {
@@ -117,16 +139,12 @@ pub async fn create(ctx: &Ctx, input: CounterInput) -> AppResult<CounterDto> {
 
 pub async fn update(ctx: &Ctx, id: i64, input: CounterInput) -> AppResult<CounterDto> {
     let before = find(&ctx.db, ctx, id).await?;
-    // every series on this counter must carry the year / customer the counter resets by
-    for s in number_series::Entity::find()
-        .filter(number_series::Column::CounterId.eq(id))
-        .all(&ctx.db)
-        .await?
-    {
-        numbering::validate_pattern(&s.pattern, input.reset()).map_err(|e| match e {
+    // every type on this counter must carry the year / customer the counter resets by
+    for t in users(&ctx.db, id).await? {
+        numbering::validate_pattern(&t.number_pattern, input.reset()).map_err(|e| match e {
             AppError::Validation { fields, .. } => AppError::field(
                 "reset_yearly",
-                format!("řada {}: {}", s.code, fields.into_values().next().unwrap_or_default()),
+                format!("typ {}: {}", t.code, fields.into_values().next().unwrap_or_default()),
             ),
             e => e,
         })?;
@@ -151,14 +169,26 @@ pub async fn update(ctx: &Ctx, id: i64, input: CounterInput) -> AppResult<Counte
 
 pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
     let m = find(&ctx.db, ctx, id).await?;
-    let used = number_series::Entity::find()
-        .filter(number_series::Column::CounterId.eq(id))
+    let used = device_type::Entity::find()
+        .filter(device_type::Column::CounterId.eq(id))
         .count(&ctx.db)
         .await?;
     if used > 0 {
-        return Err(AppError::Conflict("čítač používá číselná řada".into()));
+        return Err(AppError::Conflict(format!("počítadlo používá {used} typ(ů) zařízení")));
     }
     counter::Entity::delete_by_id(id).exec(&ctx.db).await?;
     audit::record(&ctx.db, ctx, "counter", id, "delete", audit::snapshot(&m), None).await?;
     Ok(())
+}
+
+/// The next number of `pattern` on this counter (does not consume it); `{CUST}` stays as is
+/// without a customer.
+pub async fn preview(ctx: &Ctx, id: i64, pattern: &str, customer_id: Option<i64>) -> AppResult<String> {
+    let c = find(&ctx.db, ctx, id).await?;
+    numbering::validate_pattern(pattern, (&c).into())?;
+    let customer = match customer_id {
+        Some(cid) => Some(customers::find(&ctx.db, ctx, cid).await?),
+        None => None,
+    };
+    numbering::preview(&ctx.db, &c, pattern, customer.as_ref()).await
 }

@@ -142,20 +142,28 @@ onMounted(async () => {
   </div>
 
   <div class="card filters">
-    <input v-model="q" type="search" placeholder="Hledat číslo nebo popis…" class="search" />
-    <select v-model="typeId">
+    <input
+      v-model="q"
+      type="search"
+      placeholder="Hledat číslo nebo popis…"
+      class="search"
+      title="Filtr seznamu: část čísla zařízení nebo popisu, např. SN-0042"
+    />
+    <select v-model="typeId" title="Zobrazit jen zařízení vybraného typu">
       <option :value="null">Všechny typy</option>
       <option v-for="t in types" :key="t.id" :value="t.id">{{ t.code }} – {{ t.name }}</option>
     </select>
-    <select v-model="customerId" aria-label="Zákazník">
+    <select v-model="customerId" aria-label="Zákazník" title="Zobrazit jen zařízení přiřazená vybranému zákazníkovi">
       <option :value="null">Všichni zákazníci</option>
       <option v-for="c in customers" :key="c.id" :value="c.id">{{ c.code }} – {{ c.name }}{{ c.active ? '' : ' (neaktivní)' }}</option>
     </select>
-    <select v-model="tagId" aria-label="Tag">
+    <select v-model="tagId" aria-label="Tag" title="Zobrazit jen zařízení označená vybraným tagem">
       <option :value="null">Všechny tagy</option>
       <option v-for="t in tags" :key="t.id" :value="t.id">{{ t.name }}</option>
     </select>
-    <label class="check"><input v-model="rootOnly" type="checkbox" /> Jen kořenová</label>
+    <label class="check" title="Zobrazit jen zařízení bez nadřazeného zařízení (vrchol stromu sestavy)">
+      <input v-model="rootOnly" type="checkbox" /> Jen kořenová
+    </label>
     <span class="spacer" />
     <span class="muted small">Celkem {{ total }}</span>
   </div>
@@ -165,7 +173,7 @@ onMounted(async () => {
     <button type="button" class="btn btn-sm btn-link" @click="selected = new Map()">Zrušit výběr</button>
     <span class="spacer" />
     <label class="small muted" for="tpl">Šablona</label>
-    <select id="tpl" v-model="printTemplate">
+    <select id="tpl" v-model="printTemplate" title="Šablona štítku pro tisk vybraných zařízení; výchozí = šablona nastavená u typu každého zařízení">
       <option :value="null">Výchozí podle typu</option>
       <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }} ({{ t.format }})</option>
     </select>
@@ -182,7 +190,7 @@ onMounted(async () => {
         <thead>
           <tr>
             <th class="col-check">
-              <input type="checkbox" :checked="allOnPageSelected" title="Vybrat vše na stránce" @change="toggleAll" />
+              <input type="checkbox" :checked="allOnPageSelected" title="Vybrat / zrušit výběr všech zařízení na této stránce (pro tisk štítků)" @change="toggleAll" />
             </th>
             <th>Číslo</th>
             <th>Typ</th>
@@ -195,7 +203,9 @@ onMounted(async () => {
         </thead>
         <tbody>
           <tr v-for="d in items" :key="d.id" :class="{ selected: selected.has(d.id) }">
-            <td class="col-check"><input type="checkbox" :checked="selected.has(d.id)" @change="toggle(d)" /></td>
+            <td class="col-check">
+              <input type="checkbox" :checked="selected.has(d.id)" title="Vybrat zařízení pro tisk štítků" @change="toggle(d)" />
+            </td>
             <td class="nowrap">
               <RouterLink :to="{ name: 'device', params: { id: d.id } }" class="mono">{{ d.number }}</RouterLink>
             </td>

@@ -3,8 +3,9 @@ import { computed, ref } from 'vue'
 import type { TagRef } from '../api'
 import TagChip from './TagChip.vue'
 
-const props = withDefaults(defineProps<{ modelValue: number[]; tags: TagRef[]; disabled?: boolean }>(), {
+const props = withDefaults(defineProps<{ modelValue: number[]; tags: TagRef[]; disabled?: boolean; title?: string }>(), {
   disabled: false,
+  title: 'Začněte psát název tagu a vyberte ho ze seznamu (Enter přidá první nabídku); nové tagy se zakládají v sekci Tagy',
 })
 const emit = defineEmits<{ 'update:modelValue': [number[]] }>()
 
@@ -48,6 +49,7 @@ function onBlur() {
         type="text"
         :placeholder="tags.length ? 'Přidat tag…' : 'Nejsou definovány žádné tagy'"
         :disabled="!tags.length"
+        :title="title"
         @focus="open = true"
         @input="open = true"
         @blur="onBlur"

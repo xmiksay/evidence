@@ -109,12 +109,26 @@ async function removePasskey(pk: Passkey) {
           <div v-if="pwDone" class="alert alert-success">Heslo bylo změněno.</div>
           <div class="field">
             <label for="pw-cur">Současné heslo</label>
-            <input id="pw-cur" v-model="pwCurrent" type="password" autocomplete="current-password" required />
+            <input
+              id="pw-cur"
+              v-model="pwCurrent"
+              type="password"
+              autocomplete="current-password"
+              required
+              title="Heslo, kterým se nyní přihlašujete – ověřuje, že změnu provádíte vy"
+            />
             <FieldError :error="pwErr" field="current" />
           </div>
           <div class="field">
             <label for="pw-new">Nové heslo</label>
-            <input id="pw-new" v-model="pwNew" type="password" autocomplete="new-password" required />
+            <input
+              id="pw-new"
+              v-model="pwNew"
+              type="password"
+              autocomplete="new-password"
+              required
+              title="Nové heslo, alespoň 10 znaků"
+            />
             <FieldError :error="pwErr" field="new" />
           </div>
           <div class="field">
@@ -126,6 +140,7 @@ async function removePasskey(pk: Passkey) {
               autocomplete="new-password"
               required
               :aria-invalid="pwNew2 && pwNew !== pwNew2 ? 'true' : undefined"
+              title="Zopakujte nové heslo pro kontrolu překlepů"
             />
           </div>
           <div class="form-actions">

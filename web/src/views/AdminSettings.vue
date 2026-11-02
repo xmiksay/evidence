@@ -59,11 +59,20 @@ async function save() {
     </div>
     <div class="field">
       <label for="s-name">Název organizace<span class="req">*</span></label>
-      <input id="s-name" v-model="settings.name" type="text" required />
+      <input
+        id="s-name"
+        v-model="settings.name"
+        type="text"
+        required
+        title="Název organizace (prostoru evidence), zobrazuje se v hlavičce a na přihlašovací stránce"
+      />
       <FieldError :error="err" field="name" />
     </div>
     <div class="field">
-      <label class="check">
+      <label
+        class="check"
+        title="Zaškrtnuto: uživatelé se mohou přihlásit jménem a heslem. Nezaškrtnuto: jen přes poskytovatele identity (OIDC)"
+      >
         <input v-model="settings.local_login_enabled" type="checkbox" />
         Povolit přihlášení jménem a heslem
       </label>
@@ -71,7 +80,10 @@ async function save() {
       <FieldError :error="err" field="local_login_enabled" />
     </div>
     <div class="field">
-      <label class="check">
+      <label
+        class="check"
+        title="Zaškrtnuto: po zadání hesla je nutné ověření TOTP kódem nebo passkey; platí jen pro přihlášení heslem"
+      >
         <input v-model="settings.local_require_mfa" type="checkbox" :disabled="!settings.local_login_enabled" />
         Vyžadovat druhý faktor při přihlášení heslem
       </label>

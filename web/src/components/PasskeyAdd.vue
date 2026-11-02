@@ -38,7 +38,13 @@ async function add() {
     <ErrorBox :error="err" list-fields />
     <div v-if="!supported" class="alert alert-warning">Tento prohlížeč nepodporuje WebAuthn / passkeys.</div>
     <form v-else class="row" @submit.prevent="add">
-      <input v-model="name" type="text" placeholder="Název klíče (např. YubiKey, telefon)" maxlength="100" />
+      <input
+        v-model="name"
+        type="text"
+        placeholder="Název klíče (např. YubiKey, telefon)"
+        maxlength="100"
+        title="Vlastní název klíče, ať ho později poznáte v seznamu, např. YubiKey nebo telefon (nepovinné, max. 100 znaků)"
+      />
       <button class="btn btn-primary" :disabled="busy">{{ busy ? 'Čekám na klíč…' : 'Přidat passkey' }}</button>
     </form>
   </div>

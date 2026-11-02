@@ -17,13 +17,12 @@ echo -n "smoke-password-1" | $BIN user create admin --role admin --password-stdi
 $BIN customer put --code ACME --name "ACME s.r.o." >/dev/null
 $BIN tag put servis --color "#e11d48" >/dev/null
 $BIN counter create global >/dev/null
-$BIN series create --code A --name A --pattern "A{seq:03}" --counter global >/dev/null
-$BIN series create --code B --name B --pattern "B{seq:03}" --counter global >/dev/null
-$BIN series create --code Z --name Zakázky --pattern "{CUST}-{YYYY}-{seq:03}" --yearly --per-customer >/dev/null
 $BIN template put --name label --file examples/label-60x30.svg --width-mm 60 --height-mm 30 >/dev/null
-$BIN type put --code ZAK --name Zakázka --series Z --templates label >/dev/null
-$BIN type put --code PLC --name PLC --series A --params examples/params-plc.json --parents ZAK --templates label >/dev/null
-$BIN type put --code SEN --name Senzor --series B --parents PLC >/dev/null
+$BIN type put --code ZAK --name Zakázka --pattern "{CUST}-{YYYY}-{seq:03}" --yearly --per-customer --templates label >/dev/null
+$BIN type put --code PLC --name PLC --pattern "A{seq:03}" --counter global --params examples/params-plc.json --parents ZAK --templates label >/dev/null
+$BIN type put --code SEN --name Senzor --pattern "B{seq:03}" --counter global --parents PLC >/dev/null
+$BIN type put --code SEN2 --name Senzor2 --pattern "B{seq:03}" >/dev/null 2>&1 && fail "same pattern on another counter accepted"
+check "next number" "$($BIN type next PLC)" "A001"
 
 year=$(date +%Y)
 check "per-customer number" "$($BIN device create --type ZAK --customer ACME --tag servis | jq -r .number)" "ACME-$year-001"
@@ -33,6 +32,7 @@ check "customer inherited" "$($BIN device show A001 | jq -r .customer.code)" "AC
 $BIN device create --type SEN --parent "ACME-$year-001" >/dev/null 2>&1 && fail "parent type rule not enforced"
 $BIN device label A001 | grep -q "<svg" || fail "label not rendered"
 $BIN device graph A001 --svg | grep -q "<svg" || fail "graph not rendered"
+check "type keeps counter" "$($BIN type put --code SEN --name Senzor --pattern "B{seq:03}" --parents PLC | jq -r .counter.name)" "global"
 
 $BIN serve --bind "127.0.0.1:$PORT" >/tmp/evidence-smoke.log 2>&1 &
 SERVER=$!
@@ -51,6 +51,10 @@ mcp() { curl -sf -H "Authorization: Bearer $token" -H 'content-type: application
 check "mcp initialize" "$(mcp '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' | jq -r .result.serverInfo.name)" "evidence"
 created=$(mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_device","arguments":{"type":"SEN","parent":"A001","description":"via MCP"}}}')
 check "mcp create_device" "$(jq -r '.result.structuredContent.number' <<<"$created")" "B003"
+check "template preview without device" "$(curl -sf -b "$jar" -H 'content-type: application/json' \
+  -d '{"format":"svg","body":"<svg>{{ device.number }}</svg>"}' "http://$HOST/api/templates/preview" | grep -c "<svg>A")" "1"
+check "counter preview" "$(curl -sf -b "$jar" "http://$HOST/api/counters/1/preview?pattern=X%7Bseq:02%7D" | jq -r .next)" "X04"
+check "type next number" "$(curl -sf -b "$jar" "http://$HOST/api/device-types/1/next-number?customer_id=1" | jq -r .next)" "ACME-$year-002"
 check "unknown domain" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: nope.example' "http://127.0.0.1:$PORT/api/auth/config")" "404"
 
 echo "smoke test passed"

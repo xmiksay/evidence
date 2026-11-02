@@ -7,7 +7,6 @@ pub mod device_types;
 pub mod devices;
 pub mod idps;
 pub mod namespaces;
-pub mod series;
 pub mod tags;
 pub mod templates;
 pub mod users;
