@@ -21,6 +21,9 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v4
+      - name: Versions agree (Cargo.toml, package.json, lock files)
+        working-directory: .
+        run: scripts/check-version.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 22
