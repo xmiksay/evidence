@@ -290,7 +290,8 @@ async fn load_ordered<C: ConnectionTrait>(db: &C, ids: &[i64]) -> AppResult<Vec<
     Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
 }
 
-pub async fn list(ctx: &Ctx, q: ListQuery) -> AppResult<Page<DeviceDto>> {
+/// Devices of the namespace matching the list filters (pagination fields are ignored).
+fn filtered(ctx: &Ctx, q: &ListQuery) -> sea_orm::Select<device::Entity> {
     let mut query = device::Entity::find().filter(device::Column::NamespaceId.eq(ctx.ns_id()));
     if let Some(text) = q.q.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         query = query.filter(text_search(text));
@@ -318,6 +319,11 @@ pub async fn list(ctx: &Ctx, q: ListQuery) -> AppResult<Page<DeviceDto>> {
     if q.root == Some(true) {
         query = query.filter(device::Column::ParentId.is_null());
     }
+    query
+}
+
+pub async fn list(ctx: &Ctx, q: ListQuery) -> AppResult<Page<DeviceDto>> {
+    let query = filtered(ctx, &q);
     let per_page = q.per_page.unwrap_or(50).clamp(1, 500);
     let page = q.page.unwrap_or(1).max(1);
     let paginator = query.order_by_asc(device::Column::Number).paginate(&ctx.db, per_page);
@@ -330,6 +336,22 @@ pub async fn list(ctx: &Ctx, q: ListQuery) -> AppResult<Page<DeviceDto>> {
         items.push(dto(&ctx.db, ctx, &types, &extras, d, false).await?);
     }
     Ok(Page { items, total })
+}
+
+/// All devices matching the list filters (for exports), at most `limit`.
+pub async fn list_all(ctx: &Ctx, q: &ListQuery, limit: u64) -> AppResult<Vec<DeviceDto>> {
+    let rows = filtered(ctx, q)
+        .order_by_asc(device::Column::Number)
+        .limit(limit)
+        .all(&ctx.db)
+        .await?;
+    let types = Types::load(&ctx.db, ctx).await?;
+    let extras = Extras::load(&ctx.db, &rows).await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for d in rows {
+        items.push(dto(&ctx.db, ctx, &types, &extras, d, false).await?);
+    }
+    Ok(items)
 }
 
 pub async fn get(ctx: &Ctx, id: i64) -> AppResult<DeviceDto> {

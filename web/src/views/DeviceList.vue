@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, toApiError, type ApiError, type Customer, type Device, type DeviceType, type Tag, type Template } from '../api'
+import { api, toApiError, type ApiError, type Customer, type Device, type DeviceType, type Download, type Tag, type Template } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import TagChip from '../components/TagChip.vue'
 import { isEditor } from '../session'
-import { fillWindow, fmtDateTime, prepareWindow, useDebounce } from '../util'
+import { fillWindow, fmtDateTime, prepareWindow, saveFile, useDebounce } from '../util'
 
 const PER_PAGE = 50
 const route = useRoute()
@@ -30,23 +30,26 @@ const page = ref(Math.max(1, Number(route.query.page ?? 1) || 1))
 const selected = ref<Map<number, Device>>(new Map())
 const printTemplate = ref<number | null>(null)
 const printing = ref(false)
+const exporting = ref<string | null>(null)
 
 const pages = computed(() => Math.max(1, Math.ceil(total.value / PER_PAGE)))
 const allOnPageSelected = computed(() => items.value.length > 0 && items.value.every((d) => selected.value.has(d.id)))
+
+function filters() {
+  return {
+    q: q.value.trim() || undefined,
+    type_id: typeId.value,
+    customer_id: customerId.value,
+    tag_id: tagId.value,
+    root: rootOnly.value || undefined,
+  }
+}
 
 async function load() {
   loading.value = true
   err.value = null
   try {
-    const r = await api.devices.list({
-      q: q.value.trim() || undefined,
-      type_id: typeId.value,
-      customer_id: customerId.value,
-      tag_id: tagId.value,
-      root: rootOnly.value || undefined,
-      page: page.value,
-      per_page: PER_PAGE,
-    })
+    const r = await api.devices.list({ ...filters(), page: page.value, per_page: PER_PAGE })
     items.value = r.items
     total.value = r.total
   } catch (e) {
@@ -118,6 +121,25 @@ async function printLabels() {
   }
 }
 
+/** Runs a download, `what` marks the busy button. */
+async function runExport(what: string, fn: () => Promise<Download>) {
+  exporting.value = what
+  err.value = null
+  try {
+    saveFile(await fn())
+  } catch (e) {
+    err.value = toApiError(e)
+  } finally {
+    exporting.value = null
+  }
+}
+
+const selectedIds = () => Array.from(selected.value.keys())
+const exportCsv = (excel: boolean) => runExport(excel ? 'xls' : 'csv', () => api.devices.exportCsv(filters(), excel))
+const exportPdf = (layout: 'sheet' | 'labels') =>
+  runExport(layout, () => api.labelsPdf(selectedIds(), printTemplate.value, layout))
+const exportZip = () => runExport('zip', () => api.labelsZip(selectedIds(), printTemplate.value))
+
 onMounted(async () => {
   void load()
   try {
@@ -166,6 +188,24 @@ onMounted(async () => {
     </label>
     <span class="spacer" />
     <span class="muted small">Celkem {{ total }}</span>
+    <button
+      type="button"
+      class="btn btn-sm"
+      :disabled="!!exporting || !total"
+      title="Stáhnout všechna zařízení odpovídající filtru jako CSV (UTF-8, oddělovač čárka) – pro skripty a import jinam"
+      @click="exportCsv(false)"
+    >
+      {{ exporting === 'csv' ? 'Exportuji…' : 'CSV' }}
+    </button>
+    <button
+      type="button"
+      class="btn btn-sm"
+      :disabled="!!exporting || !total"
+      title="Stáhnout všechna zařízení odpovídající filtru jako CSV pro Excel (středník, BOM) – otevře se rovnou ve sloupcích; hodí se i pro hromadný tisk v aplikaci Niimbot"
+      @click="exportCsv(true)"
+    >
+      {{ exporting === 'xls' ? 'Exportuji…' : 'CSV pro Excel' }}
+    </button>
   </div>
 
   <div v-if="selected.size" class="card selbar">
@@ -177,8 +217,35 @@ onMounted(async () => {
       <option :value="null">Výchozí podle typu</option>
       <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }} ({{ t.format }})</option>
     </select>
-    <button type="button" class="btn btn-primary" :disabled="printing" @click="printLabels">
+    <button type="button" class="btn btn-primary" :disabled="printing" title="Otevřít štítky v novém okně a vytisknout je z prohlížeče" @click="printLabels">
       {{ printing ? 'Generuji…' : 'Tisknout štítky' }}
+    </button>
+    <button
+      type="button"
+      class="btn"
+      :disabled="!!exporting"
+      title="PDF na A4: štítky jako rámečky vedle sebe s ořezovými čarami (jen SVG šablony)"
+      @click="exportPdf('sheet')"
+    >
+      {{ exporting === 'sheet' ? 'Generuji…' : 'PDF A4' }}
+    </button>
+    <button
+      type="button"
+      class="btn"
+      :disabled="!!exporting"
+      title="PDF s jedním štítkem na stránku o velikosti štítku – pro tiskárny štítků s ovladačem (Niimbot B1/B21, Brother QL, Zebra, Dymo); tiskněte v měřítku 100 %"
+      @click="exportPdf('labels')"
+    >
+      {{ exporting === 'labels' ? 'Generuji…' : 'PDF na štítkovač' }}
+    </button>
+    <button
+      type="button"
+      class="btn"
+      :disabled="!!exporting"
+      title="ZIP se štítky jako SVG/HTML a černobílými PNG v rozlišení 203 dpi (8 bodů/mm) – pro import do aplikace Niimbot, NiimBlue apod."
+      @click="exportZip"
+    >
+      {{ exporting === 'zip' ? 'Generuji…' : 'ZIP (SVG + PNG)' }}
     </button>
   </div>
 
@@ -190,7 +257,7 @@ onMounted(async () => {
         <thead>
           <tr>
             <th class="col-check">
-              <input type="checkbox" :checked="allOnPageSelected" title="Vybrat / zrušit výběr všech zařízení na této stránce (pro tisk štítků)" @change="toggleAll" />
+              <input type="checkbox" :checked="allOnPageSelected" title="Vybrat / zrušit výběr všech zařízení na této stránce (pro tisk a export štítků)" @change="toggleAll" />
             </th>
             <th>Číslo</th>
             <th>Typ</th>
@@ -204,7 +271,7 @@ onMounted(async () => {
         <tbody>
           <tr v-for="d in items" :key="d.id" :class="{ selected: selected.has(d.id) }">
             <td class="col-check">
-              <input type="checkbox" :checked="selected.has(d.id)" title="Vybrat zařízení pro tisk štítků" @change="toggle(d)" />
+              <input type="checkbox" :checked="selected.has(d.id)" title="Vybrat zařízení pro tisk a export štítků" @change="toggle(d)" />
             </td>
             <td class="nowrap">
               <RouterLink :to="{ name: 'device', params: { id: d.id } }" class="mono">{{ d.number }}</RouterLink>

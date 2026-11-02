@@ -4,6 +4,7 @@ mod cli;
 mod config;
 mod entity;
 mod error;
+mod export;
 mod labels;
 mod mcp;
 mod migration;
@@ -78,6 +79,7 @@ async fn serve(db: DatabaseConnection, args: ServeArgs, storage: Option<storage:
         http,
         oidc_meta: Arc::new(Mutex::new(HashMap::new())),
         storage,
+        mdcast: export::Mdcast::from_config(args.mdcast_url.as_deref(), args.mdcast_token.as_deref())?.map(Arc::new),
     };
 
     // housekeeping: expired sessions and unfinished login flows

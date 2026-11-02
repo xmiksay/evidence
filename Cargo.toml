@@ -15,9 +15,11 @@ base64 = "0.22"
 bytes = "1.12.1"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive", "env"] }
+csv = "1"
 dotenvy = "0.15"
 futures = "0.3.34"
 hex = "0.4"
+mdcast-client = "0.5"
 mermaid-svg = "0.7"
 mime_guess = "2"
 minijinja = { version = "2", features = ["loader", "json"] }
@@ -25,6 +27,7 @@ object_store = { version = "0.14.2", features = ["aws"] }
 openidconnect = { version = "4", features = ["reqwest"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rand = "0.8"
+resvg = "0.49.0"
 rust-embed = { version = "8", features = ["interpolate-folder-path"] }
 sea-orm = { version = "2", default-features = false, features = ["sqlx-postgres", "runtime-tokio-rustls", "macros", "with-chrono", "with-json"] }
 sea-orm-migration = { version = "2", default-features = false, features = ["sqlx-postgres", "runtime-tokio-rustls"] }
@@ -41,3 +44,4 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
 uuid = { version = "1.29.0", features = ["v4"] }
 webauthn-rs = { version = "0.5", features = ["danger-allow-state-serialisation"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }

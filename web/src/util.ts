@@ -43,6 +43,18 @@ export function fillWindow(w: Window | null, html: string) {
   w.document.close()
 }
 
+/** Saves a downloaded file in the browser. */
+export function saveFile(f: { blob: Blob; filename: string }) {
+  const url = URL.createObjectURL(f.blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = f.filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
 export function confirmAction(msg: string): boolean {
   return window.confirm(msg)
 }

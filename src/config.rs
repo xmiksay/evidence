@@ -26,6 +26,12 @@ pub struct ServeArgs {
     /// Run pending migrations on start
     #[arg(long, env = "EVIDENCE_AUTO_MIGRATE", default_value_t = true, action = clap::ArgAction::Set)]
     pub auto_migrate: bool,
+    /// mdcast server rendering label PDFs, e.g. http://mdcast.services (unset = no PDF export)
+    #[arg(long, env = "EVIDENCE_MDCAST_URL")]
+    pub mdcast_url: Option<String>,
+    /// Bearer token of the mdcast server
+    #[arg(long, env = "EVIDENCE_MDCAST_TOKEN", hide_env_values = true)]
+    pub mdcast_token: Option<String>,
 }
 
 impl ServeArgs {}
