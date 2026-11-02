@@ -1,0 +1,263 @@
+# Evidence REST API
+
+All endpoints are JSON (`application/json`) unless stated otherwise. IDs are 64-bit integers,
+timestamps are RFC 3339 strings. The browser authenticates with an HTTP-only session cookie
+`evidence_session` (the SPA sends `credentials: "include"`, same origin); scripts and the MCP
+server use personal access tokens (`Authorization: Bearer evd_…`, see *Tokens*).
+
+## Errors
+
+Every non-2xx response has the body
+
+```json
+{ "error": "validation", "message": "human readable", "fields": { "params.voltage": "required" } }
+```
+
+`error` is one of `unauthorized` (401), `mfa_required` (401), `forbidden` (403), `not_found` (404),
+`validation` (422), `conflict` (409), `bad_request` (400), `internal` (500). `fields` is optional.
+
+## Tenancy
+
+Data lives in **namespaces** (full isolation, own users and IdPs). **The domain decides the
+namespace**: every namespace has a `public_url` (e.g. `https://vyroba.acme.cz`, set with
+`evidence ns create|set --url`), the UI lives at `/` and the API at `/api` of that domain.
+
+- The request host is the `Host` header (`X-Forwarded-Host` with `EVIDENCE_TRUST_FORWARDED_HOST`).
+- An unknown domain gets `404` on namespace endpoints.
+- A session or token of another namespace gets `403`.
+- The WebAuthn RP ID, the OIDC redirect URI and the `Secure` cookie flag derive from `public_url`.
+
+### `GET /api/host` (public)
+`{ "namespace": { "slug": "acme", "name": "ACME s.r.o." } }`, or `{ "namespace": null }` for an
+unknown domain.
+
+Roles: `viewer` (read), `editor` (+ devices, customers, tags), `admin` (+ everything else:
+types, series, counters, templates, users, IdPs, settings).
+
+## Auth
+
+### `GET /api/auth/config` (public)
+```json
+{ "namespace": { "slug": "acme", "name": "ACME s.r.o." },
+  "local_login": true,
+  "idps": [ { "slug": "google", "name": "Google Workspace" } ] }
+```
+
+### `POST /api/auth/login` (public)
+Body `{ "username": "jan", "password": "..." }` → `Session` (below). Sets the cookie.
+
+### `GET /api/auth/oidc/{idp_slug}/start` (public)
+Browser navigation (not fetch). `302` to the IdP. The IdP returns to
+`GET /api/auth/oidc/callback`, which sets the cookie and redirects to `/` – or to
+`/login?step=mfa` when MFA is still needed, or `/login?error=<message>`.
+
+### `GET /api/auth/me`
+`401` without a session, otherwise `Session`:
+```json
+{ "state": "authenticated",           // | "mfa_required" | "mfa_setup_required"
+  "namespace": { "slug": "acme", "name": "ACME s.r.o." },
+  "user": { "id": 1, "username": "jan", "display_name": "Jan", "email": "jan@x.cz", "role": "admin" },
+  "mfa_methods": ["totp", "webauthn"] } // methods the user can use for the pending step
+```
+- `mfa_required` – the user must pass a second factor (endpoints below).
+- `mfa_setup_required` – the login backend enforces MFA but the user has none; only the
+  `/api/account/totp/*` and `/api/account/webauthn/register/*` endpoints work. Completing an
+  enrollment upgrades the session to `authenticated`.
+
+### `POST /api/auth/mfa/totp`
+Body `{ "code": "123456" }` (a recovery code is accepted too) → `Session`.
+
+### `POST /api/auth/mfa/webauthn/start` → WebAuthn `PublicKeyCredentialRequestOptions` wrapper
+`{ "publicKey": { ... } }` (base64url-encoded binary fields, webauthn-rs format).
+
+### `POST /api/auth/mfa/webauthn/finish`
+Body: the `PublicKeyCredential` JSON (base64url fields) → `Session`.
+
+### `POST /api/auth/logout` → `204`
+
+## Account (current user)
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| GET | `/api/account` | – | `{ user, has_password, totp_enabled, passkeys: [{id,name,created_at,last_used_at}] }` |
+| POST | `/api/account/password` | `{ current, new }` | `204` |
+| POST | `/api/account/totp/setup` | – | `{ secret, otpauth_url, qr_svg }` |
+| POST | `/api/account/totp/confirm` | `{ code }` | `{ recovery_codes: [..] }` |
+| DELETE | `/api/account/totp` | – | `204` |
+| POST | `/api/account/webauthn/register/start` | `{ name }` | `{ publicKey: {...} }` (creation options) |
+| POST | `/api/account/webauthn/register/finish` | PublicKeyCredential JSON | passkey `{id,name,created_at,last_used_at}` |
+| DELETE | `/api/account/webauthn/{id}` | – | `204` |
+
+## Tokens (personal access tokens)
+
+`Token`: `{ id, name, scope: "read" | "write", prefix: "evd_ab12cd", created_at, expires_at, last_used_at }`
+
+A token acts as its user (same role); `read` tokens cannot write at all, `write` tokens never
+exceed the user's role. Tokens work on all data endpoints and on `/mcp`, not on `/api/auth/*`
+and `/api/account/*` – tokens are managed only with a browser session.
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| GET | `/api/account/tokens` | – | `[Token]` |
+| POST | `/api/account/tokens` | `{ name, scope, expires_in_days?: number \| null }` | `{ token: Token, secret: "evd_…" }` – the secret is shown only once |
+| DELETE | `/api/account/tokens/{id}` | – | `204` |
+| GET | `/api/tokens` (admin) | – | `[Token & { user: { id, username } }]` |
+| DELETE | `/api/tokens/{id}` (admin) | – | `204` |
+
+CLI: `evidence token --ns acme create --user jan --name mcp --scope write --days 90`.
+
+## MCP server
+
+`POST /mcp` – [Model Context Protocol](https://modelcontextprotocol.io) over Streamable HTTP
+(stateless, JSON responses), authenticated with `Authorization: Bearer <token>`.
+Tools: `search_devices`, `get_device`, `device_tree`, `device_history`, `parent_candidates`,
+`create_device`, `update_device` (write), `list_device_types`, `list_series`, `preview_number`,
+`list_customers` (simplified, read-only), `list_tags`, `create_tag` (write).
+Devices are addressed by number, types/series/customers by code, tags by name.
+
+## Customers (editor write)
+
+`Customer`:
+```json
+{ "id": 1, "code": "ACME", "name": "ACME s.r.o.", "ico": "12345678", "dic": "CZ12345678",
+  "address": "Hlavní 1\n110 00 Praha", "contact_person": "Jan Novák", "email": "…", "phone": "…",
+  "note": "", "active": true, "device_count": 12, "created_at": "…", "updated_at": "…" }
+```
+`code` is short (`A-Z a-z 0-9 _ -`), unique in the namespace and is what `{CUST}` puts into
+numbers. `CustomerRef`: `{ id, code, name }`.
+
+- `GET /api/customers?q=&active=true` (`q` searches code, name, IČO) → `[Customer]`
+- `POST`, `GET|PUT|DELETE /customers/{id}` – write body = `Customer` without `id`,
+  `device_count` and timestamps. Delete → `409` while devices reference it.
+
+## Tags (editor write)
+
+`Tag`: `{ id, name, color: "#rrggbb", device_count }`
+
+`GET /api/tags`, `POST` `{ name, color }`, `GET|PUT|DELETE /tags/{id}`
+(delete removes the tag from all devices).
+
+## Counters (admin write)
+
+`Counter`:
+```json
+{ "id": 1, "name": "global", "reset_yearly": true, "reset_per_customer": true,
+  "values": [ { "year": 2026, "customer": CustomerRef | null, "value": 41 } ],
+  "created_at": "…" }
+```
+A counter restarts from 1 per year (`reset_yearly`), per customer (`reset_per_customer`) or per
+customer and year (both). In `values`, `year` is `0` / `customer` is `null` when that reset is
+off; `value` is the last issued number.
+
+`GET /api/counters`, `POST` `{ name, reset_yearly, reset_per_customer }`,
+`GET|PUT|DELETE /counters/{id}`. Delete fails with `409` while a series uses it.
+
+## Number series (admin write)
+
+`Series`: `{ id, code, name, pattern, counter_id, counter: Counter, shared_counter: bool,
+requires_customer: bool, created_at }`
+
+Pattern placeholders: `{seq}`, `{seq:N}` (zero-padded to N), `{YYYY}`, `{YY}`, `{MM}`, `{DD}`,
+`{CUST}` (customer code). Example: `{CUST}-{YYYY}-{seq:03}` → `ACME-2026-001`.
+A yearly counter needs `{YYYY}`/`{YY}` and a per-customer counter needs `{CUST}` in the pattern
+(otherwise numbers would repeat). `requires_customer` = the pattern contains `{CUST}` or the
+counter resets per customer; devices numbered from such a series must have a customer.
+
+- `GET /api/series`
+- `POST` `{ code, name, pattern, counter_id?, counter_reset_yearly?, counter_reset_per_customer? }`
+  – without `counter_id` a private counter (named after the series) is created with those resets.
+- `GET|PUT|DELETE /series/{id}` – `PUT` `{ code, name, pattern, counter_id }`.
+- `GET /series/{id}/preview?customer_id=` → `{ next: "ACME-2026-004" }` (does not consume a
+  number; without `customer_id` a series that requires one previews with `{CUST}` left in).
+
+## Label templates (admin write)
+
+`Template`: `{ id, name, format: "svg" | "html", body, width_mm, height_mm, created_at, updated_at }`
+
+- `GET /api/templates`, `POST`, `GET|PUT|DELETE /templates/{id}`
+- `POST /templates/preview` `{ format, body, device_id }` → rendered output
+  (`image/svg+xml` or `text/html`), `422` with message on template errors.
+
+Templates are MiniJinja. Context: `device` (Device incl. `params`, `device_type`, `parent`,
+`customer`, `tags`, `ancestors`, `children`), `customer` (full `Customer` or null), `namespace`,
+`now`. Filters/functions:
+`{{ device.number | qr }}` → inline `<svg>` QR code, `{{ src | mermaid }}` → inline SVG of a
+mermaid diagram, `{{ device_graph() }}` → mermaid source of the device tree.
+
+## Device types (admin write)
+
+`DeviceType`:
+```json
+{ "id": 1, "code": "PLC", "name": "Řídicí jednotka", "description": "",
+  "series_id": 3, "requires_customer": false,
+  "params": [ { "key": "voltage", "label": "Napětí", "type": "number", "required": true,
+                "default": 24, "options": null, "unit": "V", "description": "" } ],
+  "allowed_parent_type_ids": [2, 5],
+  "template_ids": [1, 4], "default_template_id": 1,
+  "created_at": "...", "updated_at": "..." }
+```
+Param `type`: `text | number | integer | bool | date | enum` (`enum` needs `options: [string]`,
+`date` is `YYYY-MM-DD`). `allowed_parent_type_ids = []` means devices of this type are always roots.
+
+`GET /api/device-types`, `POST`, `GET|PUT|DELETE /device-types/{id}`
+(delete → `409` while devices exist).
+
+## Devices (editor write)
+
+`DeviceRef`: `{ id, number, description, device_type: { id, code, name } }`
+
+`Device`:
+```json
+{ "id": 10, "number": "A2026001", "device_type": { "id": 1, "code": "PLC", "name": "..." },
+  "series_id": 3, "parent": DeviceRef | null, "description": "...",
+  "customer": CustomerRef | null, "tags": [ { "id": 1, "name": "servis", "color": "#e11d48" } ],
+  "params": { "voltage": 24 },
+  "ancestors": [DeviceRef],   // root first, only in detail
+  "children": [DeviceRef],    // only in detail
+  "created_at": "...", "updated_at": "...", "created_by": "jan", "updated_by": "jan" }
+```
+
+- `GET /api/devices?q=&type_id=&parent_id=&customer_id=&tag_id=&root=true&page=1&per_page=50`
+  → `{ items: [Device], total }` (`q` searches number + description).
+- `POST /devices` `{ device_type_id, parent_id?, customer_id?, tag_ids?, description, params }`
+  → `Device` (number allocated from the type's series; params validated + defaults applied).
+  `customer_id` **omitted** = take the parent's customer, `null` = no customer. Required when the
+  type's series `requires_customer`.
+- `GET /devices/{id}` → `Device` with `ancestors` and `children`.
+- `PUT /devices/{id}` `{ parent_id, customer_id, tag_ids?, description, params }` → `Device`
+  (`tag_ids` omitted = keep). The customer cannot change when the series `requires_customer`
+  (it is part of the number) → `422` on `customer_id`.
+- `DELETE /devices/{id}` → `204` (`409` if it has children).
+- `GET /devices/parent-candidates?type_id=&device_id=&q=` → `[DeviceRef]` — devices allowed as
+  parent for a device of `type_id` (excludes `device_id` and its descendants).
+- `GET /devices/{id}/label?template_id=` → rendered label (default template of the type).
+- `GET /devices/{id}/graph.svg?scope=subtree|tree` → `image/svg+xml`; `graph.mmd` → mermaid source.
+  `subtree` = ancestors + descendants, `tree` = whole tree from the root.
+- `GET /devices/{id}/audit` → `[AuditEntry]`.
+- `POST /api/labels` `{ device_ids: [..], template_id? }` → `text/html` print sheet.
+
+## Audit
+
+`AuditEntry`: `{ id, entity, entity_id, action: "create"|"update"|"delete", actor, before, after, at }`
+
+`entity` is one of `device`, `device_type`, `series`, `counter`, `customer`, `tag`, `template`,
+`user`, `idp`,
+`namespace` (settings). `actor` is the username, or `cli:<os user>` for CLI changes.
+
+`GET /api/audit?entity=device&entity_id=&limit=100` (admin).
+
+## Administration (admin)
+
+- Settings: `GET|PUT /api/settings` `{ name, local_login_enabled, local_require_mfa }`;
+  `GET` also returns the read-only `public_url`.
+- Users: `GET|POST /users`, `GET|PUT|DELETE /users/{id}`.
+  `User`: `{ id, username, email, display_name, role, active, has_password, totp_enabled,
+  passkey_count, identities: [{ idp_id, idp_slug, subject }], created_at }`.
+  `POST`/`PUT` body `{ username, email, display_name, role, active, password? }`.
+  `POST /users/{id}/reset-mfa` → `204`.
+- Identity providers: `GET|POST /idps`, `GET|PUT|DELETE /idps/{id}`.
+  `Idp`: `{ id, slug, name, issuer_url, client_id, has_secret, scopes, username_claim,
+  auto_provision, default_role, require_mfa, enabled }`; write body also accepts
+  `client_secret` (write-only; omitted/null keeps the stored one).
+  Redirect URI to register at the IdP: `{namespace origin}/api/auth/oidc/callback` (its own
+  domain, or the default public URL).

@@ -1,0 +1,3 @@
+[{"key":"voltage","label":"Napětí","type":"number","required":true,"unit":"V"},
+ {"key":"ports","label":"Porty","type":"integer","default":8},
+ {"key":"color","label":"Barva","type":"enum","options":["red","blue"]}]

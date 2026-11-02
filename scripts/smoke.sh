@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# End-to-end smoke test against an empty PostgreSQL ($DATABASE_URL): CLI scenario, then the
+# HTTP API (session + personal access token) and the MCP endpoint.
+set -euo pipefail
+
+BIN=${BIN:-./target/debug/evidence}
+PORT=${PORT:-18080}
+HOST="localhost:$PORT"
+export EVIDENCE_NS=smoke
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+check() { [[ "$2" == "$3" ]] || fail "$1: expected '$3', got '$2'"; }
+
+$BIN migrate fresh --yes
+$BIN ns create smoke "Smoke test" --url "http://$HOST" >/dev/null
+echo -n "smoke-password-1" | $BIN user create admin --role admin --password-stdin >/dev/null
+$BIN customer put --code ACME --name "ACME s.r.o." >/dev/null
+$BIN tag put servis --color "#e11d48" >/dev/null
+$BIN counter create global >/dev/null
+$BIN series create --code A --name A --pattern "A{seq:03}" --counter global >/dev/null
+$BIN series create --code B --name B --pattern "B{seq:03}" --counter global >/dev/null
+$BIN series create --code Z --name Zakázky --pattern "{CUST}-{YYYY}-{seq:03}" --yearly --per-customer >/dev/null
+$BIN template put --name label --file examples/label-60x30.svg --width-mm 60 --height-mm 30 >/dev/null
+$BIN type put --code ZAK --name Zakázka --series Z --templates label >/dev/null
+$BIN type put --code PLC --name PLC --series A --params examples/params-plc.json --parents ZAK --templates label >/dev/null
+$BIN type put --code SEN --name Senzor --series B --parents PLC >/dev/null
+
+year=$(date +%Y)
+check "per-customer number" "$($BIN device create --type ZAK --customer ACME --tag servis | jq -r .number)" "ACME-$year-001"
+check "global counter A" "$($BIN device create --type PLC --parent "ACME-$year-001" -p voltage=24 | jq -r .number)" "A001"
+check "global counter B" "$($BIN device create --type SEN --parent A001 | jq -r .number)" "B002"
+check "customer inherited" "$($BIN device show A001 | jq -r .customer.code)" "ACME"
+$BIN device create --type SEN --parent "ACME-$year-001" >/dev/null 2>&1 && fail "parent type rule not enforced"
+$BIN device label A001 | grep -q "<svg" || fail "label not rendered"
+$BIN device graph A001 --svg | grep -q "<svg" || fail "graph not rendered"
+
+$BIN serve --bind "127.0.0.1:$PORT" >/tmp/evidence-smoke.log 2>&1 &
+SERVER=$!
+trap 'kill $SERVER 2>/dev/null || true' EXIT
+for _ in $(seq 50); do curl -sf "http://$HOST/api/auth/config" >/dev/null && break; sleep 0.2; done
+
+jar=$(mktemp)
+curl -sf -c "$jar" -H 'content-type: application/json' \
+  -d '{"username":"admin","password":"smoke-password-1"}' "http://$HOST/api/auth/login" >/dev/null
+check "devices via session" "$(curl -sf -b "$jar" "http://$HOST/api/devices" | jq .total)" "3"
+token=$(curl -sf -b "$jar" -H 'content-type: application/json' \
+  -d '{"name":"smoke","scope":"write"}' "http://$HOST/api/account/tokens" | jq -r .secret)
+check "devices via token" "$(curl -sf -H "Authorization: Bearer $token" "http://$HOST/api/devices?customer_id=1" | jq .total)" "3"
+
+mcp() { curl -sf -H "Authorization: Bearer $token" -H 'content-type: application/json' -d "$1" "http://$HOST/mcp"; }
+check "mcp initialize" "$(mcp '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' | jq -r .result.serverInfo.name)" "evidence"
+created=$(mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_device","arguments":{"type":"SEN","parent":"A001","description":"via MCP"}}}')
+check "mcp create_device" "$(jq -r '.result.structuredContent.number' <<<"$created")" "B003"
+check "unknown domain" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: nope.example' "http://127.0.0.1:$PORT/api/auth/config")" "404"
+
+echo "smoke test passed"

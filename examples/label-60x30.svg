@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="30mm" viewBox="0 0 60 30">
+  <rect width="60" height="30" fill="#fff"/>
+  {{ device.number | qr(size=26, x=2, y=2) }}
+  <text x="30" y="9" font-size="5" font-family="sans-serif">{{ device.number }}</text>
+  <text x="30" y="15" font-size="3.5" font-family="sans-serif">{{ device.device_type.name }}</text>
+  <text x="30" y="20" font-size="3.5" font-family="sans-serif">{{ device.params.voltage }} V</text>
+  {% if device.parent %}<text x="30" y="25" font-size="3" font-family="sans-serif">v {{ device.parent.number }}</text>{% endif %}
+</svg>

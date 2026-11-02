@@ -1,0 +1,32 @@
+# Development: `docker compose up -d postgres` and run the binary locally, or
+# `docker compose up --build` for the whole stack (namespaces are created with the CLI:
+# `docker compose run --rm app ns create acme "ACME" --url http://localhost:8080`).
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: evidence
+      POSTGRES_PASSWORD: evidence
+      POSTGRES_DB: evidence
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evidence"]
+      interval: 2s
+      retries: 20
+
+  app:
+    build: .
+    profiles: ["app"]
+    environment:
+      DATABASE_URL: postgres://evidence:evidence@postgres:5432/evidence
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
