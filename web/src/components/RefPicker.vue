@@ -11,8 +11,15 @@ const props = withDefaults(
     /** Bump to force re-running the search (e.g. when the type changes). */
     reloadKey?: unknown
     invalid?: boolean
+    /** Hover hint on the search input. */
+    title?: string
   }>(),
-  { disabled: false, placeholder: 'Hledat podle čísla nebo popisu…', invalid: false },
+  {
+    disabled: false,
+    placeholder: 'Hledat podle čísla nebo popisu…',
+    invalid: false,
+    title: 'Začněte psát číslo nebo popis zařízení a vyberte ho ze seznamu',
+  },
 )
 const emit = defineEmits<{ 'update:modelValue': [DeviceRef | null] }>()
 
@@ -92,6 +99,7 @@ onBeforeUnmount(() => clearTimeout(timer))
         type="search"
         :placeholder="modelValue ? 'Změnit…' : placeholder"
         :aria-invalid="invalid ? 'true' : undefined"
+        :title="title"
         @input="onInput"
         @focus="onFocus"
         @blur="onBlur"

@@ -3,8 +3,19 @@ import { onBeforeUnmount, ref } from 'vue'
 import { api, toApiError, type Customer, type CustomerRef } from '../api'
 
 const props = withDefaults(
-  defineProps<{ modelValue: CustomerRef | null; disabled?: boolean; invalid?: boolean; clearable?: boolean }>(),
-  { disabled: false, invalid: false, clearable: true },
+  defineProps<{
+    modelValue: CustomerRef | null
+    disabled?: boolean
+    invalid?: boolean
+    clearable?: boolean
+    title?: string
+  }>(),
+  {
+    disabled: false,
+    invalid: false,
+    clearable: true,
+    title: 'Začněte psát kód, název nebo IČO zákazníka a vyberte ho ze seznamu (jen aktivní zákazníci)',
+  },
 )
 const emit = defineEmits<{ 'update:modelValue': [CustomerRef | null] }>()
 const q = ref('')
@@ -71,6 +82,7 @@ onBeforeUnmount(() => clearTimeout(timer))
         type="search"
         :placeholder="modelValue ? 'Změnit zákazníka…' : 'Hledat zákazníka (kód, název, IČO)…'"
         :aria-invalid="invalid ? 'true' : undefined"
+        :title="title"
         @input="onInput"
         @focus="onFocus"
         @blur="onBlur"

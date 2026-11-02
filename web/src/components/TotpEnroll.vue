@@ -95,6 +95,7 @@ function download() {
           placeholder="123456"
           maxlength="10"
           required
+          title="Aktuální 6místný kód z aplikace autentizátoru, např. 123456"
           class="code-input"
           :aria-invalid="err?.fields.code ? 'true' : undefined"
         />

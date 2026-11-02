@@ -1,27 +1,27 @@
 # Evidence
 
-Evidence výroby: číselné řady, zařízení, typy zařízení, zákazníci, tagy a tisk štítků.
+Evidence výroby: zařízení, typy zařízení s číslováním, zákazníci, tagy a tisk štítků.
 Jedna binárka v Rustu obsahuje REST API, MCP server, CLI, migrace i zabudované webové UI
 (Vue 3 + TypeScript).
 
 ## Model
 
-- **Namespace** – plně izolovaný tenant (vlastní uživatelé, IdP, řady, typy, šablony,
+- **Namespace** – plně izolovaný tenant (vlastní uživatelé, IdP, počítadla, typy, šablony,
   zákazníci, tagy, zařízení). **Namespace určuje doména**: každý má `public_url`, UI běží na `/`,
   API na `/api`. Zakládá se jen přes CLI.
 - **Zákazník** – kód (do čísel přes `{CUST}`), název, IČO, DIČ, adresa, kontakt, poznámka.
 - **Tag** – název + barva, zařízení jich má libovolně.
-- **Čítač** – pořadové číslo; volitelně se nuluje **každý rok** a/nebo **pro každého zákazníka**
-  (oboje = zvlášť pro zákazníka a rok).
-- **Číselná řada** – vzor + čítač. Sdílený čítač dává jednu posloupnost přes více řad
-  (A001, A002, B003), vlastní čítač samostatnou (A001, B001), s resety např.
-  `{CUST}-{YYYY}-{seq:03}` → ACME-2026-001, BETA-2026-001.
-  Zástupné symboly: `{seq}`, `{seq:N}`, `{YYYY}`, `{YY}`, `{MM}`, `{DD}`, `{CUST}`.
-- **Typ zařízení** – řada, schéma parametrů (povinné/volitelné, `text | number | integer | bool |
+- **Počítadlo** – pořadové číslo `{seq}`; volitelně začíná znovu od 1 **každý rok** a/nebo
+  **pro každého zákazníka** (oboje = zvlášť pro zákazníka a rok; pak zařízení musí mít zákazníka).
+- **Typ zařízení** – vzor čísla + počítadlo. Sdílené počítadlo dává jednu posloupnost přes více
+  typů (A001, B002, A003), vlastní počítadlo samostatnou (A001, B001), s resety např.
+  `{CUST}-{YYYY}-{seq:03}` → ACME-2026-001, BETA-2026-001. Dva typy se stejným vzorem musí mít
+  stejné počítadlo (jinak by se čísla opakovala).
+  Zástupné symboly: `{seq}`, `{seq:N}`, `{YYYY}`, `{YY}`, `{MM}`, `{DD}`, `{CUST}`. Dále schéma parametrů (povinné/volitelné, `text | number | integer | bool |
   date | enum`, výchozí hodnoty, jednotky), povolené typy předků, šablony štítků (jedna výchozí).
-- **Zařízení** – číslo z řady (přidělí se při vytvoření), typ, popis, parametry (validované
+- **Zařízení** – číslo podle typu (přidělí se při vytvoření), typ, popis, parametry (validované
   schématem typu), předek (kontrola cyklů a povolených typů), zákazník (výchozí od předka;
-  u řad číslovaných podle zákazníka povinný a neměnný) a tagy.
+  u typů číslovaných podle zákazníka povinný a neměnný) a tagy.
 - **Šablona štítku** – MiniJinja → SVG nebo HTML, filtry `qr` a `mermaid`
   (crate [`mermaid-svg`](https://crates.io/crates/mermaid-svg)), funkce `device_graph()`.
 - **Audit** – každá změna se snímkem před/po a autorem (uživatel, token, CLI).
@@ -44,7 +44,7 @@ smí jejich uživatel.
 
 `POST https://<doména namespace>/mcp` (Streamable HTTP, bezstavový) s hlavičkou
 `Authorization: Bearer <token>`. Nástroje: hledání a detail zařízení, strom (mermaid),
-historie, možní předci, vytvoření a úprava zařízení, typy se schématy, řady s náhledem dalšího
+historie, možní předci, vytvoření a úprava zařízení, typy se schématy, vzorem a náhledem dalšího
 čísla, zjednodušený seznam zákazníků (jen čtení), tagy.
 
 Příklad konfigurace klienta (Claude Code):
@@ -120,12 +120,13 @@ evidence customer put --code ACME --name "ACME s.r.o." --ico 12345678
 evidence tag put servis --color "#e11d48"
 
 evidence counter create global
-evidence series create --code A --name "Řada A" --pattern "A{seq:03}" --counter global
-evidence series create --code Z --name Zakázky --pattern "{CUST}-{YYYY}-{seq:03}" --yearly --per-customer
-evidence series preview Z --customer ACME
 evidence template put --name "Štítek 60x30" --file examples/label-60x30.svg --width-mm 60 --height-mm 30
-evidence type put --code ZAK --name Zakázka --series Z --templates "Štítek 60x30"
-evidence type put --code PLC --name "Řídicí jednotka" --series A --params examples/params-plc.json \
+# bez --counter dostane typ vlastní počítadlo pojmenované podle kódu
+evidence type put --code ZAK --name Zakázka --pattern "{CUST}-{YYYY}-{seq:03}" --yearly --per-customer \
+    --templates "Štítek 60x30"
+evidence type next ZAK --customer ACME
+evidence type put --code PLC --name "Řídicí jednotka" --pattern "A{seq:03}" --counter global \
+    --params examples/params-plc.json \
     --parents ZAK --templates "Štítek 60x30"
 
 evidence device create --type ZAK --customer ACME --tag servis --description "Lis"   # → ACME-2026-001
@@ -166,7 +167,7 @@ src/
   mcp.rs          MCP server (Streamable HTTP, Bearer PAT)
   auth/           hesla, session, TOTP, WebAuthn, OIDC, PAT, krátkodobé flow
   service/        doménová logika sdílená API, MCP a CLI (+ audit)
-  numbering.rs    vzory řad a atomické přidělování čísel (rok × zákazník)
+  numbering.rs    vzory čísel a atomické přidělování z počítadel (rok × zákazník)
   params.rs       schéma a validace parametrů
   labels.rs       MiniJinja + QR + mermaid
   migration/      SeaORM migrace (SQL)

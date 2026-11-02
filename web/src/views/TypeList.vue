@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { api, toApiError, type ApiError, type DeviceType, type Series, type Template } from '../api'
+import { api, toApiError, type ApiError, type DeviceType, type Template } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import { isAdmin } from '../session'
 const types = ref<DeviceType[]>([])
-const series = ref<Series[]>([])
 const templates = ref<Template[]>([])
 const loading = ref(true)
 const err = ref<ApiError | null>(null)
 
 const typeById = computed(() => new Map(types.value.map((t) => [t.id, t])))
-const seriesById = computed(() => new Map(series.value.map((s) => [s.id, s])))
 const tplById = computed(() => new Map(templates.value.map((t) => [t.id, t])))
 
 onMounted(async () => {
@@ -18,11 +16,6 @@ onMounted(async () => {
     const [t, tp] = await Promise.all([api.types.list(), api.templates.list()])
     types.value = t
     templates.value = tp
-    try {
-      series.value = await api.series.list()
-    } catch {
-      /* series may be admin-only to read */
-    }
   } catch (e) {
     err.value = toApiError(e)
   } finally {
@@ -44,7 +37,8 @@ onMounted(async () => {
           <tr>
             <th>Kód</th>
             <th>Název</th>
-            <th>Číselná řada</th>
+            <th>Vzor čísla</th>
+            <th>Počítadlo</th>
             <th>Parametry</th>
             <th>Nadřazené typy</th>
             <th>Šablony</th>
@@ -59,12 +53,16 @@ onMounted(async () => {
               {{ t.name }}
               <span v-if="t.requires_customer" class="badge badge-primary">vyžaduje zákazníka</span>
             </td>
+            <td class="mono">{{ t.number_pattern }}</td>
             <td>
-              <template v-if="seriesById.get(t.series_id)">
-                {{ seriesById.get(t.series_id)!.code }}
-                <span class="muted mono small">{{ seriesById.get(t.series_id)!.pattern }}</span>
-              </template>
-              <span v-else class="muted">#{{ t.series_id }}</span>
+              <RouterLink :to="{ name: 'counters' }">{{ t.counter.name }}</RouterLink>
+              <span
+                v-if="types.some((o) => o.id !== t.id && o.counter_id === t.counter_id)"
+                class="badge badge-warning"
+                title="Počítadlo sdílí více typů – čísla jdou jednou řadou"
+              >
+                sdílené
+              </span>
             </td>
             <td>{{ t.params.length }}</td>
             <td>

@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::customers::{self, CustomerRef};
 use super::tags::{self, TagRef};
-use super::{Ctx, audit, device_types, series};
+use super::{Ctx, audit, device_types};
 use crate::entity::{counter, device, device_type};
 use crate::error::{AppError, AppResult};
 use crate::{numbering, params};
@@ -38,7 +38,6 @@ pub struct DeviceDto {
     pub id: i64,
     pub number: String,
     pub device_type: TypeRef,
-    pub series_id: i64,
     pub parent: Option<DeviceRef>,
     pub description: String,
     pub params: Value,
@@ -217,7 +216,6 @@ async fn dto<C: ConnectionTrait>(
         id: d.id,
         number: d.number,
         device_type: types.get(d.device_type_id),
-        series_id: d.series_id,
         parent,
         description: d.description,
         params: d.params,
@@ -396,14 +394,16 @@ pub async fn create(ctx: &Ctx, input: CreateInput) -> AppResult<DeviceDto> {
         ),
         None => None,
     };
-    let series = series::find(&txn, ctx, dtype.series_id).await?;
-    let number = numbering::allocate(&txn, &series, customer.as_ref()).await?;
+    let counter = counter::Entity::find_by_id(dtype.counter_id)
+        .one(&txn)
+        .await?
+        .ok_or_else(|| AppError::not_found("počítadlo"))?;
+    let number = numbering::allocate(&txn, &counter, &dtype.number_pattern, customer.as_ref()).await?;
     let now = chrono::Utc::now();
     let m = device::ActiveModel {
         namespace_id: Set(ctx.ns_id()),
         number: Set(number.clone()),
         device_type_id: Set(dtype.id),
-        series_id: Set(series.id),
         parent_id: Set(input.parent_id),
         customer_id: Set(customer_id),
         description: Set(input.description.trim().to_string()),
@@ -417,9 +417,9 @@ pub async fn create(ctx: &Ctx, input: CreateInput) -> AppResult<DeviceDto> {
     .insert(&txn)
     .await
     .map_err(|e| match e.sql_err() {
-        Some(sea_orm::SqlErr::UniqueConstraintViolation(_)) => {
-            AppError::Conflict(format!("číslo {number} již existuje – zkontrolujte vzor a čítač řady"))
-        }
+        Some(sea_orm::SqlErr::UniqueConstraintViolation(_)) => AppError::Conflict(format!(
+            "číslo {number} již existuje – zkontrolujte vzor a počítadlo typu"
+        )),
         _ => e.into(),
     })?;
     tags::set_for_device(&txn, ctx, m.id, &input.tag_ids).await?;
@@ -445,10 +445,10 @@ pub async fn update(ctx: &Ctx, id: i64, input: UpdateInput) -> AppResult<DeviceD
                 .await
                 .map_err(|_| AppError::field("customer_id", "zákazník neexistuje"))?;
         }
-        if numbered_by_customer(&txn, before.series_id).await? {
+        if numbered_by_customer(&txn, &dtype).await? {
             return Err(AppError::field(
                 "customer_id",
-                "zákazník je součástí čísla zařízení (řada čísluje podle zákazníka), nelze ho změnit",
+                "zákazník je součástí čísla zařízení (typ čísluje podle zákazníka), nelze ho změnit",
             ));
         }
     }
@@ -514,18 +514,12 @@ async fn snapshot<C: ConnectionTrait>(db: &C, d: &device::Model) -> AppResult<Op
     Ok(v)
 }
 
-/// Whether the customer is part of numbers of the series.
-async fn numbered_by_customer<C: ConnectionTrait>(db: &C, series_id: i64) -> AppResult<bool> {
-    let Some(s) = crate::entity::number_series::Entity::find_by_id(series_id)
-        .one(db)
-        .await?
-    else {
+/// Whether the customer is part of numbers of the type.
+async fn numbered_by_customer<C: ConnectionTrait>(db: &C, t: &device_type::Model) -> AppResult<bool> {
+    let Some(c) = counter::Entity::find_by_id(t.counter_id).one(db).await? else {
         return Ok(false);
     };
-    let Some(c) = counter::Entity::find_by_id(s.counter_id).one(db).await? else {
-        return Ok(false);
-    };
-    Ok(numbering::requires_customer(&s.pattern, (&c).into()))
+    Ok(numbering::requires_customer(&t.number_pattern, (&c).into()))
 }
 
 /// Devices that may become the parent of a device of `type_id` (optionally an existing device,

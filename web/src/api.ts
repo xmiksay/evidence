@@ -122,6 +122,8 @@ export interface Counter {
   reset_yearly: boolean
   reset_per_customer: boolean
   values: CounterValue[]
+  /** Device types numbered from this counter. */
+  device_types: TypeRef[]
   created_at: string
 }
 
@@ -129,34 +131,6 @@ export interface CounterWrite {
   name: string
   reset_yearly: boolean
   reset_per_customer: boolean
-}
-
-export interface Series {
-  id: number
-  code: string
-  name: string
-  pattern: string
-  counter_id: number
-  counter: Counter
-  shared_counter: boolean
-  requires_customer: boolean
-  created_at: string
-}
-
-export interface SeriesCreate {
-  code: string
-  name: string
-  pattern: string
-  counter_id?: number | null
-  counter_reset_yearly?: boolean
-  counter_reset_per_customer?: boolean
-}
-
-export interface SeriesUpdate {
-  code: string
-  name: string
-  pattern: string
-  counter_id: number
 }
 
 export type TemplateFormat = 'svg' | 'html'
@@ -193,8 +167,11 @@ export interface DeviceType {
   code: string
   name: string
   description: string
-  series_id: number
-  /** Derived from the series (read-only). */
+  /** Pattern of device numbers, e.g. `A{YYYY}{seq:03}`. */
+  number_pattern: string
+  counter_id: number
+  counter: CounterRef
+  /** Derived from the pattern and the counter (read-only). */
   requires_customer: boolean
   params: ParamDef[]
   allowed_parent_type_ids: number[]
@@ -204,7 +181,22 @@ export interface DeviceType {
   updated_at: string
 }
 
-export type DeviceTypeWrite = Omit<DeviceType, 'id' | 'requires_customer' | 'created_at' | 'updated_at'>
+export interface CounterRef {
+  id: number
+  name: string
+  reset_yearly: boolean
+  reset_per_customer: boolean
+}
+
+export type DeviceTypeWrite = Omit<
+  DeviceType,
+  'id' | 'counter_id' | 'counter' | 'requires_customer' | 'created_at' | 'updated_at'
+> & {
+  /** null = a new counter named after the type, with the resets below. */
+  counter_id: number | null
+  counter_reset_yearly?: boolean
+  counter_reset_per_customer?: boolean
+}
 
 export interface TypeRef {
   id: number
@@ -223,7 +215,6 @@ export interface Device {
   id: number
   number: string
   device_type: TypeRef
-  series_id: number
   parent: DeviceRef | null
   description: string
   customer: CustomerRef | null
@@ -515,15 +506,9 @@ export const api = {
     create: (b: CounterWrite) => post<Counter>(`${base}/counters`, b),
     update: (id: number, b: CounterWrite) => put<Counter>(`${base}/counters/${id}`, b),
     remove: (id: number) => del(`${base}/counters/${id}`),
-  },
-  series: {
-    list: () => get<Series[]>(`${base}/series`),
-    get: (id: number) => get<Series>(`${base}/series/${id}`),
-    create: (b: SeriesCreate) => post<Series>(`${base}/series`, b),
-    update: (id: number, b: SeriesUpdate) => put<Series>(`${base}/series/${id}`, b),
-    remove: (id: number) => del(`${base}/series/${id}`),
-    preview: (id: number, customerId?: number | null) =>
-      get<{ next: string }>(withQuery(`${base}/series/${id}/preview`, { customer_id: customerId })),
+    /** Next number of `pattern` on the counter (nothing is consumed). */
+    preview: (id: number, pattern: string, customerId?: number | null) =>
+      get<{ next: string }>(withQuery(`${base}/counters/${id}/preview`, { pattern, customer_id: customerId })),
   },
   customers: {
     list: (q: { q?: string; active?: boolean } = {}) => get<Customer[]>(withQuery(`${base}/customers`, q)),
@@ -545,7 +530,14 @@ export const api = {
     create: (b: TemplateWrite) => post<Template>(`${base}/templates`, b),
     update: (id: number, b: TemplateWrite) => put<Template>(`${base}/templates/${id}`, b),
     remove: (id: number) => del(`${base}/templates/${id}`),
-    preview: (b: { format: TemplateFormat; body: string; device_id: number }) =>
+    /** Without `device_id` the template is rendered with sample data. */
+    preview: (b: {
+      format: TemplateFormat
+      body: string
+      device_id?: number | null
+      width_mm?: number | null
+      height_mm?: number | null
+    }) =>
       text('POST', `${base}/templates/preview`, b),
   },
   types: {
@@ -554,6 +546,8 @@ export const api = {
     create: (b: DeviceTypeWrite) => post<DeviceType>(`${base}/device-types`, b),
     update: (id: number, b: DeviceTypeWrite) => put<DeviceType>(`${base}/device-types/${id}`, b),
     remove: (id: number) => del(`${base}/device-types/${id}`),
+    nextNumber: (id: number, customerId?: number | null) =>
+      get<{ next: string }>(withQuery(`${base}/device-types/${id}/next-number`, { customer_id: customerId })),
   },
   devices: {
     list: (q: DeviceQuery) => get<Page<Device>>(withQuery(`${base}/devices`, { ...q })),

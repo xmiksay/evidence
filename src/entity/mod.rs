@@ -12,7 +12,6 @@ pub mod device_type_template;
 pub mod identity_provider;
 pub mod label_template;
 pub mod namespace;
-pub mod number_series;
 pub mod recovery_code;
 pub mod session;
 pub mod tag;

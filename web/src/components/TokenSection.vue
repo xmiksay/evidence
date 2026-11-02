@@ -131,12 +131,20 @@ async function revoke(t: Token) {
       <div class="form-grid">
         <div class="field">
           <label for="tok-name">Název<span class="req">*</span></label>
-          <input id="tok-name" v-model="name" type="text" required maxlength="100" placeholder="např. Claude MCP, export skript" />
+          <input
+            id="tok-name"
+            v-model="name"
+            type="text"
+            required
+            maxlength="100"
+            placeholder="např. Claude MCP, export skript"
+            title="Pojmenování tokenu, podle kterého poznáte, kdo ho používá, např. Claude MCP (max. 100 znaků)"
+          />
           <FieldError :error="formErr" field="name" />
         </div>
         <div class="field">
           <label for="tok-scope">Oprávnění</label>
-          <select id="tok-scope" v-model="scope">
+          <select id="tok-scope" v-model="scope" title="Co smí klient s tokenem dělat: jen číst, nebo i měnit data (vždy maximálně v rozsahu vaší role)">
             <option value="read">Jen čtení</option>
             <option value="write">Čtení i zápis</option>
           </select>
@@ -145,7 +153,7 @@ async function revoke(t: Token) {
         </div>
         <div class="field">
           <label for="tok-exp">Platnost</label>
-          <select id="tok-exp" v-model="expires">
+          <select id="tok-exp" v-model="expires" title="Jak dlouho token platí; po vypršení přestane fungovat a je třeba vytvořit nový">
             <option :value="30">30 dní</option>
             <option :value="90">90 dní</option>
             <option :value="365">365 dní</option>

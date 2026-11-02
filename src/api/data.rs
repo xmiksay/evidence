@@ -9,9 +9,7 @@ use serde_json::{Value, json};
 use super::{Ns, document};
 use crate::error::AppResult;
 use crate::labels;
-use crate::service::{
-    audit, counters, customers, device_types, devices, idps, namespaces, series, tags, templates, users,
-};
+use crate::service::{audit, counters, customers, device_types, devices, idps, namespaces, tags, templates, users};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -21,6 +19,7 @@ pub fn router() -> Router<AppState> {
             "/counters/{id}",
             get(counters_get).put(counters_update).delete(counters_delete),
         )
+        .route("/counters/{id}/preview", get(counters_preview))
         .route("/customers", get(customers_list).post(customers_create))
         .route(
             "/customers/{id}",
@@ -28,9 +27,6 @@ pub fn router() -> Router<AppState> {
         )
         .route("/tags", get(tags_list).post(tags_create))
         .route("/tags/{id}", get(tags_get).put(tags_update).delete(tags_delete))
-        .route("/series", get(series_list).post(series_create))
-        .route("/series/{id}", get(series_get).put(series_update).delete(series_delete))
-        .route("/series/{id}/preview", get(series_preview))
         .route("/templates", get(templates_list).post(templates_create))
         .route("/templates/preview", post(templates_preview))
         .route(
@@ -42,6 +38,7 @@ pub fn router() -> Router<AppState> {
             "/device-types/{id}",
             get(types_get).put(types_update).delete(types_delete),
         )
+        .route("/device-types/{id}/next-number", get(types_next_number))
         .route("/devices", get(devices_list).post(devices_create))
         .route("/devices/parent-candidates", get(devices_parent_candidates))
         .route(
@@ -94,39 +91,15 @@ async fn counters_delete(ns: Ns, Path(p): Path<Item>) -> AppResult<StatusCode> {
     Ok(StatusCode::NO_CONTENT)
 }
 
-// --- series -----------------------------------------------------------------
-
-async fn series_list(ns: Ns) -> AppResult<Json<Vec<series::SeriesDto>>> {
-    Ok(Json(series::list(&ns.ctx).await?))
-}
-async fn series_get(ns: Ns, Path(p): Path<Item>) -> AppResult<Json<series::SeriesDto>> {
-    Ok(Json(series::get(&ns.ctx, p.id).await?))
-}
-async fn series_create(ns: Ns, Json(i): Json<series::SeriesInput>) -> AppResult<Json<series::SeriesDto>> {
-    ns.admin()?;
-    Ok(Json(series::create(&ns.ctx, i).await?))
-}
-async fn series_update(
-    ns: Ns,
-    Path(p): Path<Item>,
-    Json(i): Json<series::SeriesInput>,
-) -> AppResult<Json<series::SeriesDto>> {
-    ns.admin()?;
-    Ok(Json(series::update(&ns.ctx, p.id, i).await?))
-}
-async fn series_delete(ns: Ns, Path(p): Path<Item>) -> AppResult<StatusCode> {
-    ns.admin()?;
-    series::delete(&ns.ctx, p.id).await?;
-    Ok(StatusCode::NO_CONTENT)
-}
 #[derive(Deserialize)]
-struct PreviewQuery {
+struct CounterPreviewQuery {
+    pattern: String,
     customer_id: Option<i64>,
 }
 
-async fn series_preview(ns: Ns, Path(p): Path<Item>, Query(q): Query<PreviewQuery>) -> AppResult<Json<Value>> {
+async fn counters_preview(ns: Ns, Path(p): Path<Item>, Query(q): Query<CounterPreviewQuery>) -> AppResult<Json<Value>> {
     Ok(Json(
-        json!({ "next": series::preview(&ns.ctx, p.id, q.customer_id).await? }),
+        json!({ "next": counters::preview(&ns.ctx, p.id, &q.pattern, q.customer_id).await? }),
     ))
 }
 
@@ -206,11 +179,14 @@ async fn templates_delete(ns: Ns, Path(p): Path<Item>) -> AppResult<StatusCode> 
 struct PreviewInput {
     format: String,
     body: String,
-    device_id: i64,
+    /// Missing = sample data.
+    device_id: Option<i64>,
+    width_mm: Option<f64>,
+    height_mm: Option<f64>,
 }
 
 async fn templates_preview(ns: Ns, Json(i): Json<PreviewInput>) -> AppResult<Response> {
-    let r = templates::preview(&ns.ctx, &i.format, &i.body, i.device_id).await?;
+    let r = templates::preview(&ns.ctx, &i.format, &i.body, i.device_id, i.width_mm, i.height_mm).await?;
     Ok(document(r.content_type(), r.document()))
 }
 
@@ -236,6 +212,16 @@ async fn types_update(
 ) -> AppResult<Json<device_types::DeviceTypeDto>> {
     ns.admin()?;
     Ok(Json(device_types::update(&ns.ctx, p.id, i).await?))
+}
+#[derive(Deserialize)]
+struct NextNumberQuery {
+    customer_id: Option<i64>,
+}
+
+async fn types_next_number(ns: Ns, Path(p): Path<Item>, Query(q): Query<NextNumberQuery>) -> AppResult<Json<Value>> {
+    Ok(Json(
+        json!({ "next": device_types::next_number(&ns.ctx, p.id, q.customer_id).await? }),
+    ))
 }
 async fn types_delete(ns: Ns, Path(p): Path<Item>) -> AppResult<StatusCode> {
     ns.admin()?;

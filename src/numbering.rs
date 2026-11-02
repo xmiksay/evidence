@@ -1,14 +1,14 @@
-//! Number series: pattern formatting and atomic counter allocation.
+//! Device numbering: pattern formatting and atomic counter allocation.
 //!
-//! A series has a pattern (e.g. `A{YYYY}{seq:03}`) and points to a counter. A counter can be
-//! shared by several series (one global sequence: A001, B002, D003) or private to a series
+//! A device type has a number pattern (e.g. `A{YYYY}{seq:03}`) and points to a counter. A counter
+//! can be shared by several types (one global sequence: A001, B002, D003) or used by one type only
 //! (A001, A002 / B001, B002), and can restart from 1 every year and/or for every customer
 //! (`{CUST}-{YYYY}-{seq:03}` → ACME-2026-001, BETA-2026-001).
 
 use chrono::{Datelike, NaiveDate};
 use sea_orm::{ConnectionTrait, DbBackend, EntityTrait, Statement};
 
-use crate::entity::{counter, counter_value, customer, number_series};
+use crate::entity::{counter, counter_value, customer};
 use crate::error::{AppError, AppResult};
 
 /// Reset dimensions of a counter.
@@ -85,13 +85,13 @@ pub fn validate_pattern(pattern: &str, reset: Reset) -> AppResult<()> {
     if reset.yearly && !tokens.iter().any(|t| matches!(t, Token::Year4 | Token::Year2)) {
         return Err(AppError::field(
             "pattern",
-            "čítač se ročně resetuje, vzor proto musí obsahovat {YYYY} nebo {YY}",
+            "počítadlo začíná každý rok znovu od 1, vzor proto musí obsahovat {YYYY} nebo {YY}",
         ));
     }
     if reset.per_customer && !tokens.iter().any(|t| matches!(t, Token::Customer)) {
         return Err(AppError::field(
             "pattern",
-            "čítač se resetuje podle zákazníka, vzor proto musí obsahovat {CUST}",
+            "počítadlo čísluje každého zákazníka zvlášť, vzor proto musí obsahovat {CUST}",
         ));
     }
     Ok(())
@@ -136,26 +136,19 @@ pub fn today() -> NaiveDate {
     chrono::Local::now().date_naive()
 }
 
-async fn load<C: ConnectionTrait>(db: &C, series: &number_series::Model) -> AppResult<counter::Model> {
-    counter::Entity::find_by_id(series.counter_id)
-        .one(db)
-        .await?
-        .ok_or_else(|| AppError::not_found("čítač"))
-}
-
 /// Allocates the next number. Must run inside the transaction that stores the device so a
 /// rollback also returns the number; the row lock on `counter_values` serializes writers.
 pub async fn allocate<C: ConnectionTrait>(
     db: &C,
-    series: &number_series::Model,
+    counter: &counter::Model,
+    pattern: &str,
     customer: Option<&customer::Model>,
 ) -> AppResult<String> {
-    let counter = load(db, series).await?;
-    let reset = Reset::from(&counter);
-    if customer.is_none() && requires_customer(&series.pattern, reset) {
+    let reset = Reset::from(counter);
+    if customer.is_none() && requires_customer(pattern, reset) {
         return Err(AppError::field(
             "customer_id",
-            format!("řada {} čísluje podle zákazníka, zákazník je povinný", series.code),
+            "typ čísluje podle zákazníka, zákazník je povinný",
         ));
     }
     let date = today();
@@ -171,23 +164,23 @@ pub async fn allocate<C: ConnectionTrait>(
         .await?
         .ok_or_else(|| AppError::Internal(anyhow::anyhow!("counter upsert returned no row")))?;
     let seq: i64 = row.try_get("", "value")?;
-    format(&series.pattern, seq, date, customer.map(|c| c.code.as_str()))
+    format(pattern, seq, date, customer.map(|c| c.code.as_str()))
 }
 
 /// The number the next allocation would produce (does not consume it).
 pub async fn preview<C: ConnectionTrait>(
     db: &C,
-    series: &number_series::Model,
+    counter: &counter::Model,
+    pattern: &str,
     customer: Option<&customer::Model>,
 ) -> AppResult<String> {
-    let counter = load(db, series).await?;
     let date = today();
-    let (year, customer_id) = period(Reset::from(&counter), date, customer.map(|c| c.id));
+    let (year, customer_id) = period(Reset::from(counter), date, customer.map(|c| c.id));
     let current = counter_value::Entity::find_by_id((counter.id, year, customer_id))
         .one(db)
         .await?
         .map_or(0, |v| v.value);
-    format(&series.pattern, current + 1, date, customer.map(|c| c.code.as_str()))
+    format(pattern, current + 1, date, customer.map(|c| c.code.as_str()))
 }
 
 #[cfg(test)]

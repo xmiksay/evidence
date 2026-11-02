@@ -9,7 +9,6 @@ pub struct Model {
     pub namespace_id: i64,
     pub number: String,
     pub device_type_id: i64,
-    pub series_id: i64,
     pub parent_id: Option<i64>,
     pub customer_id: Option<i64>,
     pub description: String,

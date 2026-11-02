@@ -32,7 +32,7 @@ namespace**: every namespace has a `public_url` (e.g. `https://vyroba.acme.cz`, 
 unknown domain.
 
 Roles: `viewer` (read), `editor` (+ devices, customers, tags), `admin` (+ everything else:
-types, series, counters, templates, users, IdPs, settings).
+types, counters, templates, users, IdPs, settings).
 
 ## Auth
 
@@ -111,9 +111,9 @@ CLI: `evidence token --ns acme create --user jan --name mcp --scope write --days
 `POST /mcp` – [Model Context Protocol](https://modelcontextprotocol.io) over Streamable HTTP
 (stateless, JSON responses), authenticated with `Authorization: Bearer <token>`.
 Tools: `search_devices`, `get_device`, `device_tree`, `device_history`, `parent_candidates`,
-`create_device`, `update_device` (write), `list_device_types`, `list_series`, `preview_number`,
+`create_device`, `update_device` (write), `list_device_types` (with pattern, counter and next number), `preview_number` (by type),
 `list_customers` (simplified, read-only), `list_tags`, `create_tag` (write).
-Devices are addressed by number, types/series/customers by code, tags by name.
+Devices are addressed by number, types/customers by code, tags by name.
 
 ## Customers (editor write)
 
@@ -143,39 +143,27 @@ numbers. `CustomerRef`: `{ id, code, name }`.
 ```json
 { "id": 1, "name": "global", "reset_yearly": true, "reset_per_customer": true,
   "values": [ { "year": 2026, "customer": CustomerRef | null, "value": 41 } ],
+  "device_types": [ { "id": 1, "code": "PLC", "name": "…" } ],
   "created_at": "…" }
 ```
-A counter restarts from 1 per year (`reset_yearly`), per customer (`reset_per_customer`) or per
-customer and year (both). In `values`, `year` is `0` / `customer` is `null` when that reset is
-off; `value` is the last issued number.
+A counter supplies `{seq}` to the number patterns of device types; types sharing a counter get one
+sequence (A001, B002, A003). It restarts from 1 per year (`reset_yearly`), per customer
+(`reset_per_customer`) or per customer and year (both). In `values`, `year` is `0` / `customer`
+is `null` when that reset is off; `value` is the last issued number.
 
-`GET /api/counters`, `POST` `{ name, reset_yearly, reset_per_customer }`,
-`GET|PUT|DELETE /counters/{id}`. Delete fails with `409` while a series uses it.
-
-## Number series (admin write)
-
-`Series`: `{ id, code, name, pattern, counter_id, counter: Counter, shared_counter: bool,
-requires_customer: bool, created_at }`
-
-Pattern placeholders: `{seq}`, `{seq:N}` (zero-padded to N), `{YYYY}`, `{YY}`, `{MM}`, `{DD}`,
-`{CUST}` (customer code). Example: `{CUST}-{YYYY}-{seq:03}` → `ACME-2026-001`.
-A yearly counter needs `{YYYY}`/`{YY}` and a per-customer counter needs `{CUST}` in the pattern
-(otherwise numbers would repeat). `requires_customer` = the pattern contains `{CUST}` or the
-counter resets per customer; devices numbered from such a series must have a customer.
-
-- `GET /api/series`
-- `POST` `{ code, name, pattern, counter_id?, counter_reset_yearly?, counter_reset_per_customer? }`
-  – without `counter_id` a private counter (named after the series) is created with those resets.
-- `GET|PUT|DELETE /series/{id}` – `PUT` `{ code, name, pattern, counter_id }`.
-- `GET /series/{id}/preview?customer_id=` → `{ next: "ACME-2026-004" }` (does not consume a
-  number; without `customer_id` a series that requires one previews with `{CUST}` left in).
+- `GET /api/counters`, `POST` `{ name, reset_yearly, reset_per_customer }`,
+  `GET|PUT|DELETE /counters/{id}`. Delete fails with `409` while a device type uses it; `PUT`
+  fails with `422` when a pattern of a type on the counter lacks the year / `{CUST}` it needs.
+- `GET /counters/{id}/preview?pattern=&customer_id=` → `{ next: "ACME-2026-004" }` – the next
+  number of an (unsaved) pattern on the counter; nothing is consumed.
 
 ## Label templates (admin write)
 
 `Template`: `{ id, name, format: "svg" | "html", body, width_mm, height_mm, created_at, updated_at }`
 
 - `GET /api/templates`, `POST`, `GET|PUT|DELETE /templates/{id}`
-- `POST /templates/preview` `{ format, body, device_id }` → rendered output
+- `POST /templates/preview` `{ format, body, device_id?, width_mm?, height_mm? }` → rendered
+  output; without `device_id` the template gets sample data
   (`image/svg+xml` or `text/html`), `422` with message on template errors.
 
 Templates are MiniJinja. Context: `device` (Device incl. `params`, `device_type`, `parent`,
@@ -189,7 +177,9 @@ mermaid diagram, `{{ device_graph() }}` → mermaid source of the device tree.
 `DeviceType`:
 ```json
 { "id": 1, "code": "PLC", "name": "Řídicí jednotka", "description": "",
-  "series_id": 3, "requires_customer": false,
+  "number_pattern": "A{YYYY}{seq:03}", "counter_id": 3,
+  "counter": { "id": 3, "name": "global", "reset_yearly": false, "reset_per_customer": false },
+  "requires_customer": false,
   "params": [ { "key": "voltage", "label": "Napětí", "type": "number", "required": true,
                 "default": 24, "options": null, "unit": "V", "description": "" } ],
   "allowed_parent_type_ids": [2, 5],
@@ -199,8 +189,19 @@ mermaid diagram, `{{ device_graph() }}` → mermaid source of the device tree.
 Param `type`: `text | number | integer | bool | date | enum` (`enum` needs `options: [string]`,
 `date` is `YYYY-MM-DD`). `allowed_parent_type_ids = []` means devices of this type are always roots.
 
-`GET /api/device-types`, `POST`, `GET|PUT|DELETE /device-types/{id}`
-(delete → `409` while devices exist).
+Pattern placeholders: `{seq}`, `{seq:N}` (zero-padded to N), `{YYYY}`, `{YY}`, `{MM}`, `{DD}`,
+`{CUST}` (customer code). Example: `{CUST}-{YYYY}-{seq:03}` → `ACME-2026-001`.
+A yearly counter needs `{YYYY}`/`{YY}` and a per-customer counter needs `{CUST}` in the pattern
+(otherwise numbers would repeat); two types with the same pattern must share the counter.
+`requires_customer` = the pattern contains `{CUST}` or the counter resets per customer; devices of
+such a type must have a customer.
+
+- `GET /api/device-types`, `GET|DELETE /device-types/{id}` (delete → `409` while devices exist)
+- `POST`, `PUT /device-types/{id}` – body is `DeviceType` without `id`, `counter`,
+  `requires_customer` and timestamps, plus `counter_id: null` with optional
+  `counter_reset_yearly` / `counter_reset_per_customer` to create a new counter named after the type.
+- `GET /device-types/{id}/next-number?customer_id=` → `{ next: "A2026005" }` (nothing is consumed;
+  without `customer_id` a type that requires one previews with `{CUST}` left in).
 
 ## Devices (editor write)
 
@@ -209,7 +210,7 @@ Param `type`: `text | number | integer | bool | date | enum` (`enum` needs `opti
 `Device`:
 ```json
 { "id": 10, "number": "A2026001", "device_type": { "id": 1, "code": "PLC", "name": "..." },
-  "series_id": 3, "parent": DeviceRef | null, "description": "...",
+  "parent": DeviceRef | null, "description": "...",
   "customer": CustomerRef | null, "tags": [ { "id": 1, "name": "servis", "color": "#e11d48" } ],
   "params": { "voltage": 24 },
   "ancestors": [DeviceRef],   // root first, only in detail
@@ -220,12 +221,12 @@ Param `type`: `text | number | integer | bool | date | enum` (`enum` needs `opti
 - `GET /api/devices?q=&type_id=&parent_id=&customer_id=&tag_id=&root=true&page=1&per_page=50`
   → `{ items: [Device], total }` (`q` searches number + description).
 - `POST /devices` `{ device_type_id, parent_id?, customer_id?, tag_ids?, description, params }`
-  → `Device` (number allocated from the type's series; params validated + defaults applied).
+  → `Device` (number allocated from the type's pattern and counter; params validated + defaults applied).
   `customer_id` **omitted** = take the parent's customer, `null` = no customer. Required when the
-  type's series `requires_customer`.
+  type `requires_customer`.
 - `GET /devices/{id}` → `Device` with `ancestors` and `children`.
 - `PUT /devices/{id}` `{ parent_id, customer_id, tag_ids?, description, params }` → `Device`
-  (`tag_ids` omitted = keep). The customer cannot change when the series `requires_customer`
+  (`tag_ids` omitted = keep). The customer cannot change when the type `requires_customer`
   (it is part of the number) → `422` on `customer_id`.
 - `DELETE /devices/{id}` → `204` (`409` if it has children).
 - `GET /devices/parent-candidates?type_id=&device_id=&q=` → `[DeviceRef]` — devices allowed as
@@ -240,7 +241,7 @@ Param `type`: `text | number | integer | bool | date | enum` (`enum` needs `opti
 
 `AuditEntry`: `{ id, entity, entity_id, action: "create"|"update"|"delete", actor, before, after, at }`
 
-`entity` is one of `device`, `device_type`, `series`, `counter`, `customer`, `tag`, `template`,
+`entity` is one of `device`, `device_type`, `counter`, `customer`, `tag`, `template`,
 `user`, `idp`,
 `namespace` (settings). `actor` is the username, or `cli:<os user>` for CLI changes.
 

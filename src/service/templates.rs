@@ -152,10 +152,24 @@ pub async fn render_device(ctx: &Ctx, device_id: i64, template_id: Option<i64>) 
     labels::render(&tpl.format, &tpl.body, &data, tpl.width_mm, tpl.height_mm)
 }
 
-pub async fn preview(ctx: &Ctx, format: &str, body: &str, device_id: i64) -> AppResult<Rendered> {
+/// Renders an unsaved template with a device, or with sample data when no device is given (an
+/// empty registry still gets a preview).
+pub async fn preview(
+    ctx: &Ctx,
+    format: &str,
+    body: &str,
+    device_id: Option<i64>,
+    width_mm: Option<f64>,
+    height_mm: Option<f64>,
+) -> AppResult<Rendered> {
     labels::check_format(format)?;
-    let device = devices::get(ctx, device_id).await?;
-    let graph = devices::graph_mermaid(ctx, device_id, devices::GraphScope::Subtree).await?;
+    let (device, graph) = match device_id {
+        Some(id) => (
+            devices::get(ctx, id).await?,
+            devices::graph_mermaid(ctx, id, devices::GraphScope::Subtree).await?,
+        ),
+        None => sample_device(),
+    };
     let customer = customer_of(ctx, &device).await?;
     let data = LabelData {
         ns: &ctx.ns,
@@ -163,7 +177,34 @@ pub async fn preview(ctx: &Ctx, format: &str, body: &str, device_id: i64) -> App
         customer: customer.as_ref(),
         graph: &graph,
     };
-    labels::render(format, body, &data, None, None)
+    labels::render(format, body, &data, width_mm, height_mm)
+}
+
+fn sample_device() -> (devices::DeviceDto, String) {
+    let now = chrono::Utc::now().to_rfc3339();
+    let number = format!("A{}-0001", chrono::Local::now().format("%Y"));
+    let graph = format!("flowchart TD\n  d1[\"{number}<br/>TYP\"]");
+    let device = devices::DeviceDto {
+        id: 0,
+        number,
+        device_type: devices::TypeRef {
+            id: 0,
+            code: "TYP".into(),
+            name: "Ukázkový typ".into(),
+        },
+        parent: None,
+        description: "Ukázkové zařízení".into(),
+        params: serde_json::json!({}),
+        customer: None,
+        tags: vec![],
+        ancestors: Some(vec![]),
+        children: Some(vec![]),
+        created_at: now.clone(),
+        updated_at: now,
+        created_by: "ukázka".into(),
+        updated_by: "ukázka".into(),
+    };
+    (device, graph)
 }
 
 async fn customer_of(ctx: &Ctx, device: &devices::DeviceDto) -> AppResult<Option<super::customers::CustomerDto>> {

@@ -8,7 +8,6 @@ const ENTITIES = [
   { value: '', label: 'Vše' },
   { value: 'device', label: 'Zařízení' },
   { value: 'device_type', label: 'Typy zařízení' },
-  { value: 'series', label: 'Číselné řady' },
   { value: 'counter', label: 'Počítadla' },
   { value: 'customer', label: 'Zákazníci' },
   { value: 'tag', label: 'Tagy' },
@@ -48,13 +47,20 @@ onMounted(load)
   </div>
   <form class="card filters" @submit.prevent="load">
     <label class="small muted" for="a-entity">Entita</label>
-    <select id="a-entity" v-model="entity">
+    <select id="a-entity" v-model="entity" title="Zobrazit jen změny vybraného druhu záznamu (Vše = bez omezení)">
       <option v-for="e in ENTITIES" :key="e.value" :value="e.value">{{ e.label }}</option>
     </select>
     <label class="small muted" for="a-id">ID</label>
-    <input id="a-id" v-model.number="entityId" type="number" min="1" class="id-input" />
+    <input
+      id="a-id"
+      v-model.number="entityId"
+      type="number"
+      min="1"
+      class="id-input"
+      title="Číselné ID jednoho záznamu vybrané entity (např. 42); prázdné = všechny záznamy"
+    />
     <label class="small muted" for="a-limit">Počet</label>
-    <select id="a-limit" v-model.number="limit">
+    <select id="a-limit" v-model.number="limit" title="Kolik nejnovějších záznamů auditu zobrazit">
       <option :value="50">50</option>
       <option :value="100">100</option>
       <option :value="500">500</option>

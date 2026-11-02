@@ -12,15 +12,15 @@ use serde_json::{Map, Value, json};
 
 use crate::api::Ns;
 use crate::error::{AppError, AppResult};
-use crate::service::{audit, customers, device_types, devices, series, tags};
+use crate::service::{audit, customers, device_types, devices, tags};
 use crate::state::AppState;
 
 const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
-const INSTRUCTIONS: &str = "Evidence výroby: zařízení s čísly z číselných řad, typy zařízení \
+const INSTRUCTIONS: &str = "Evidence výroby: zařízení s čísly podle vzoru typu, typy zařízení \
 (schéma parametrů, povolené typy předků), zákazníci a tagy. Zařízení se adresují číslem \
 (např. A001), typy kódem, zákazníci kódem, tagy názvem. Před vytvořením zařízení si přečti \
-list_device_types (povinné parametry, povolení předci, zda řada vyžaduje zákazníka).";
+list_device_types (povinné parametry, povolení předci, zda typ vyžaduje zákazníka).";
 
 pub async fn not_allowed() -> Response {
     (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "POST")]).into_response()
@@ -215,7 +215,7 @@ fn tool_list() -> Vec<Value> {
         tool(
             "create_device",
             "Vytvořit zařízení",
-            "Vytvoří zařízení; číslo se přidělí z řady typu. Parametry musí odpovídat schématu typu. \
+            "Vytvoří zařízení; číslo se přidělí podle vzoru a počítadla typu. Parametry musí odpovídat schématu typu. \
              Bez `customer` se převezme zákazník předka, `null` = bez zákazníka.",
             false,
             json!({
@@ -247,15 +247,7 @@ fn tool_list() -> Vec<Value> {
         tool(
             "list_device_types",
             "Typy zařízení",
-            "Typy zařízení se schématem parametrů, číselnou řadou, povolenými typy předků a informací, zda vyžadují zákazníka.",
-            true,
-            json!({}),
-            &[],
-        ),
-        tool(
-            "list_series",
-            "Číselné řady",
-            "Číselné řady se vzorem, nastavením čítače a náhledem dalšího čísla.",
+            "Typy zařízení se schématem parametrů, vzorem čísla, počítadlem, náhledem dalšího čísla, povolenými typy předků a informací, zda vyžadují zákazníka.",
             true,
             json!({}),
             &[],
@@ -263,10 +255,10 @@ fn tool_list() -> Vec<Value> {
         tool(
             "preview_number",
             "Náhled čísla",
-            "Další číslo, které by řada přidělila (nic nespotřebuje).",
+            "Další číslo, které by dostalo nové zařízení daného typu (nic nespotřebuje).",
             true,
-            json!({ "series": s("kód řady"), "customer": s("kód zákazníka (u řad podle zákazníka)") }),
-            &["series"],
+            json!({ "type": s("kód typu zařízení"), "customer": s("kód zákazníka (u typů číslovaných podle zákazníka)") }),
+            &["type"],
         ),
         tool(
             "list_customers",
@@ -364,7 +356,8 @@ struct UpdateArgs {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PreviewArgs {
-    series: String,
+    #[serde(rename = "type")]
+    device_type: String,
     customer: Option<String>,
 }
 
@@ -530,50 +523,35 @@ async fn call(ns: &Ns, name: &str, a: Value) -> AppResult<Value> {
         }
         "list_device_types" => {
             let types = device_types::list(ctx).await?;
-            let all_series = series::list(ctx).await?;
             let code_of = |id: i64| types.iter().find(|t| t.id == id).map(|t| t.code.clone());
-            let out: Vec<Value> = types
-                .iter()
-                .map(|t| {
-                    json!({
-                        "code": t.code,
-                        "name": t.name,
-                        "description": t.description,
-                        "series": all_series.iter().find(|s| s.id == t.series_id).map(|s| &s.code),
-                        "requires_customer": t.requires_customer,
-                        "allowed_parent_types": t.allowed_parent_type_ids.iter().filter_map(|id| code_of(*id)).collect::<Vec<_>>(),
-                        "params": t.params,
-                    })
-                })
-                .collect();
-            Ok(json!({ "device_types": out }))
-        }
-        "list_series" => {
-            let mut out = Vec::new();
-            for s in series::list(ctx).await? {
+            let mut out: Vec<Value> = Vec::with_capacity(types.len());
+            for t in &types {
+                let next = device_types::next_number(ctx, t.id, None).await?;
                 out.push(json!({
-                    "code": s.code,
-                    "name": s.name,
-                    "pattern": s.pattern,
-                    "counter": s.counter.name,
-                    "shared_counter": s.shared_counter,
-                    "reset_yearly": s.counter.reset_yearly,
-                    "reset_per_customer": s.counter.reset_per_customer,
-                    "requires_customer": s.requires_customer,
-                    "next": series::preview(ctx, s.id, None).await?,
+                    "code": t.code,
+                    "name": t.name,
+                    "description": t.description,
+                    "number_pattern": t.number_pattern,
+                    "counter": t.counter.name,
+                    "reset_yearly": t.counter.reset_yearly,
+                    "reset_per_customer": t.counter.reset_per_customer,
+                    "next_number": next,
+                    "requires_customer": t.requires_customer,
+                    "allowed_parent_types": t.allowed_parent_type_ids.iter().filter_map(|id| code_of(*id)).collect::<Vec<_>>(),
+                    "params": t.params,
                 }));
             }
-            Ok(json!({ "series": out }))
+            Ok(json!({ "device_types": out }))
         }
         "preview_number" => {
             let a: PreviewArgs = args(a)?;
-            let s = series::list(ctx)
+            let t = device_types::list(ctx)
                 .await?
                 .into_iter()
-                .find(|s| s.code == a.series)
-                .ok_or_else(|| AppError::NotFound(format!("řada {} nenalezena", a.series)))?;
+                .find(|t| t.code == a.device_type)
+                .ok_or_else(|| AppError::NotFound(format!("typ {} nenalezen", a.device_type)))?;
             let cid = customer_id(ns, a.customer.as_deref()).await?;
-            Ok(json!({ "next": series::preview(ctx, s.id, cid).await? }))
+            Ok(json!({ "next": device_types::next_number(ctx, t.id, cid).await? }))
         }
         "list_customers" => {
             let a: CustomersArgs = args(a)?;

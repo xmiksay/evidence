@@ -86,13 +86,26 @@ async function remove(t: Tag) {
     <div class="row edit-row">
       <div class="field">
         <label for="t-name">Název<span class="req">*</span></label>
-        <input id="t-name" v-model="form.name" type="text" required maxlength="64" />
+        <input
+          id="t-name"
+          v-model="form.name"
+          type="text"
+          required
+          maxlength="64"
+          title="Krátký název tagu, jedinečný v rámci evidence, např. servis nebo zapůjčeno (max. 64 znaků)"
+        />
         <FieldError :error="form.err" field="name" />
       </div>
       <div class="field">
         <label for="t-color">Barva</label>
         <div class="row">
-          <input id="t-color" v-model="form.color" type="color" class="color" />
+          <input
+            id="t-color"
+            v-model="form.color"
+            type="color"
+            class="color"
+            title="Barva štítku tagu – vyberte vlastní, nebo klikněte na některou z nabízených vpravo"
+          />
           <button
             v-for="c in PALETTE"
             :key="c"
