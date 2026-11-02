@@ -269,7 +269,10 @@ mod tests {
     #[test]
     fn content_type_falls_back_to_the_extension() {
         assert_eq!(content_type(Some("image/PNG"), "a.png"), "image/png");
-        assert_eq!(content_type(Some("application/octet-stream"), "a.pdf"), "application/pdf");
+        assert_eq!(
+            content_type(Some("application/octet-stream"), "a.pdf"),
+            "application/pdf"
+        );
         assert_eq!(content_type(None, "a.unknownext"), "application/octet-stream");
         assert_eq!(content_type(Some("not a mime"), "a.txt"), "text/plain");
     }
