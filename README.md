@@ -73,7 +73,8 @@ V seznamu zařízení:
 - **CSV** / **CSV pro Excel** – všechna zařízení podle aktuálního filtru včetně parametrů
   (`param.<klíč>`); varianta pro Excel má středníky a BOM. CSV se hodí i pro hromadný tisk
   v aplikaci Niimbot (import z Excelu).
-- Pro vybraná zařízení: **Tisknout štítky** (HTML z prohlížeče), **PDF A4** (štítky jako rámečky
+- Štítky pro vybraná zařízení, nebo – když není nic vybráno – pro všechna podle filtru
+  (max. 1000): **Tisknout štítky** (HTML z prohlížeče), **PDF A4** (štítky jako rámečky
   s ořezovými čarami), **PDF na štítkovač** (stránka = štítek, pro tiskárny s ovladačem: Niimbot
   B1/B21/B3S, Brother QL, Zebra, Dymo; tisk v měřítku 100 %) a **ZIP** se štítky jako SVG/HTML
   a černobílými PNG v 203 dpi (8 bodů/mm) – pro aplikaci Niimbot (vložení obrázku), NiimBlue

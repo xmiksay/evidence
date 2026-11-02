@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, toApiError, type ApiError, type Customer, type Device, type DeviceType, type Download, type Tag, type Template } from '../api'
+import { api, toApiError, type ApiError, type Customer, type Device, type DeviceType, type Download, type LabelTarget, type Tag, type Template } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import TagChip from '../components/TagChip.vue'
 import { isEditor } from '../session'
@@ -105,13 +105,20 @@ function toggleAll() {
   selected.value = m
 }
 
+/** Labels go to the selected devices, or to every device matching the filters. */
+function labelTarget(): LabelTarget {
+  return selected.value.size ? { device_ids: Array.from(selected.value.keys()) } : { filter: filters() }
+}
+const MAX_LABELS = 1000
+const labelCount = computed(() => selected.value.size || total.value)
+
 async function printLabels() {
-  if (!selected.value.size) return
+  if (!labelCount.value) return
   const w = prepareWindow()
   printing.value = true
   err.value = null
   try {
-    const html = await api.labels(Array.from(selected.value.keys()), printTemplate.value)
+    const html = await api.labels(labelTarget(), printTemplate.value)
     fillWindow(w, html)
   } catch (e) {
     w?.close()
@@ -134,11 +141,10 @@ async function runExport(what: string, fn: () => Promise<Download>) {
   }
 }
 
-const selectedIds = () => Array.from(selected.value.keys())
 const exportCsv = (excel: boolean) => runExport(excel ? 'xls' : 'csv', () => api.devices.exportCsv(filters(), excel))
 const exportPdf = (layout: 'sheet' | 'labels') =>
-  runExport(layout, () => api.labelsPdf(selectedIds(), printTemplate.value, layout))
-const exportZip = () => runExport('zip', () => api.labelsZip(selectedIds(), printTemplate.value))
+  runExport(layout, () => api.labelsPdf(labelTarget(), printTemplate.value, layout))
+const exportZip = () => runExport('zip', () => api.labelsZip(labelTarget(), printTemplate.value))
 
 onMounted(async () => {
   void load()
@@ -208,22 +214,28 @@ onMounted(async () => {
     </button>
   </div>
 
-  <div v-if="selected.size" class="card selbar">
-    <strong>Vybráno: {{ selected.size }}</strong>
-    <button type="button" class="btn btn-sm btn-link" @click="selected = new Map()">Zrušit výběr</button>
+  <div class="card selbar" :class="{ active: selected.size }">
+    <template v-if="selected.size">
+      <strong>Štítky pro vybraná: {{ selected.size }}</strong>
+      <button type="button" class="btn btn-sm btn-link" @click="selected = new Map()">Zrušit výběr</button>
+    </template>
+    <span v-else title="Bez výběru se štítky vytvoří pro všechna zařízení odpovídající filtru; zaškrtnutím řádků vyberete jen některá">
+      Štítky pro všechna podle filtru: <strong>{{ total }}</strong>
+      <span v-if="total > MAX_LABELS" class="field-error small">(najednou max. {{ MAX_LABELS }}, zužte filtr)</span>
+    </span>
     <span class="spacer" />
     <label class="small muted" for="tpl">Šablona</label>
     <select id="tpl" v-model="printTemplate" title="Šablona štítku pro tisk vybraných zařízení; výchozí = šablona nastavená u typu každého zařízení">
       <option :value="null">Výchozí podle typu</option>
       <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }} ({{ t.format }})</option>
     </select>
-    <button type="button" class="btn btn-primary" :disabled="printing" title="Otevřít štítky v novém okně a vytisknout je z prohlížeče" @click="printLabels">
+    <button type="button" class="btn btn-primary" :disabled="printing || !labelCount || labelCount > MAX_LABELS" title="Otevřít štítky v novém okně a vytisknout je z prohlížeče" @click="printLabels">
       {{ printing ? 'Generuji…' : 'Tisknout štítky' }}
     </button>
     <button
       type="button"
       class="btn"
-      :disabled="!!exporting"
+      :disabled="!!exporting || !labelCount || labelCount > MAX_LABELS"
       title="PDF na A4: štítky jako rámečky vedle sebe s ořezovými čarami (jen SVG šablony)"
       @click="exportPdf('sheet')"
     >
@@ -232,7 +244,7 @@ onMounted(async () => {
     <button
       type="button"
       class="btn"
-      :disabled="!!exporting"
+      :disabled="!!exporting || !labelCount || labelCount > MAX_LABELS"
       title="PDF s jedním štítkem na stránku o velikosti štítku – pro tiskárny štítků s ovladačem (Niimbot B1/B21, Brother QL, Zebra, Dymo); tiskněte v měřítku 100 %"
       @click="exportPdf('labels')"
     >
@@ -241,7 +253,7 @@ onMounted(async () => {
     <button
       type="button"
       class="btn"
-      :disabled="!!exporting"
+      :disabled="!!exporting || !labelCount || labelCount > MAX_LABELS"
       title="ZIP se štítky jako SVG/HTML a černobílými PNG v rozlišení 203 dpi (8 bodů/mm) – pro import do aplikace Niimbot, NiimBlue apod."
       @click="exportZip"
     >
@@ -316,7 +328,7 @@ onMounted(async () => {
   flex-wrap: wrap;
   padding: 10px 12px;
 }
-.selbar {
+.selbar.active {
   background: var(--primary-soft);
   border-color: var(--primary);
 }

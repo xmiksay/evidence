@@ -259,6 +259,12 @@ export interface DeviceQuery {
   per_page?: number
 }
 
+/** Filters of the device list (without paging). */
+export type DeviceFilter = Omit<DeviceQuery, 'page' | 'per_page'>
+
+/** Devices to make labels for: explicit ids, or all matching the list filters (max. 1000). */
+export type LabelTarget = { device_ids: number[] } | { filter: DeviceFilter }
+
 export interface Page<T> {
   items: T[]
   total: number
@@ -616,7 +622,7 @@ export const api = {
     graphMmdUrl: (id: number, scope: 'subtree' | 'tree') => withQuery(`${base}/devices/${id}/graph.mmd`, { scope }),
     audit: (id: number) => get<AuditEntry[]>(`${base}/devices/${id}/audit`),
     /** Devices matching the list filters as CSV (`excel`: semicolons + BOM). */
-    exportCsv: (q: Omit<DeviceQuery, 'page' | 'per_page'>, excel: boolean) =>
+    exportCsv: (q: DeviceFilter, excel: boolean) =>
       file('GET', withQuery(`${base}/devices/export.csv`, { ...q, excel: excel || undefined })),
     comments: (id: number) => get<Comment[]>(`${base}/devices/${id}/comments`),
     addComment: (id: number, body: string) => post<Comment>(`${base}/devices/${id}/comments`, { body }),
@@ -637,14 +643,15 @@ export const api = {
   attachments: {
     remove: (id: number) => del(`${base}/attachments/${id}`),
   },
-  labels: (deviceIds: number[], templateId?: number | null) =>
-    text('POST', `${base}/labels`, { device_ids: deviceIds, template_id: templateId ?? undefined }),
+  /** Printable HTML sheet. */
+  labels: (target: LabelTarget, templateId?: number | null) =>
+    text('POST', `${base}/labels`, { ...target, template_id: templateId ?? undefined }),
   /** Labels as SVG/HTML + PNG for label printers, zipped. */
-  labelsZip: (deviceIds: number[], templateId?: number | null, dpi?: number) =>
-    file('POST', `${base}/labels/zip`, { device_ids: deviceIds, template_id: templateId ?? undefined, dpi }),
+  labelsZip: (target: LabelTarget, templateId?: number | null, dpi?: number) =>
+    file('POST', `${base}/labels/zip`, { ...target, template_id: templateId ?? undefined, dpi }),
   /** Labels as PDF: `sheet` = A4 with boxes, `labels` = one label per page. */
-  labelsPdf: (deviceIds: number[], templateId: number | null | undefined, layout: LabelPdfLayout) =>
-    file('POST', `${base}/labels/pdf`, { device_ids: deviceIds, template_id: templateId ?? undefined, layout }),
+  labelsPdf: (target: LabelTarget, templateId: number | null | undefined, layout: LabelPdfLayout) =>
+    file('POST', `${base}/labels/pdf`, { ...target, template_id: templateId ?? undefined, layout }),
   audit: (q: { entity?: string; entity_id?: number | null; limit?: number }) =>
     get<AuditEntry[]>(withQuery(`${base}/audit`, q)),
   settings: {

@@ -482,14 +482,41 @@ async fn attachments_content(ns: Ns, Path(p): Path<Item>, Query(q): Query<Conten
         .into_response())
 }
 
+/// Which devices get labels: `device_ids`, or every device matching `filter` (the filters
+/// of the device list, `{}` = all).
 #[derive(Deserialize)]
-struct SheetInput {
-    device_ids: Vec<i64>,
+struct LabelTarget {
+    device_ids: Option<Vec<i64>>,
+    filter: Option<devices::ListQuery>,
     template_id: Option<i64>,
 }
 
-async fn labels_sheet(ns: Ns, Json(i): Json<SheetInput>) -> AppResult<Response> {
-    let html = templates::sheet(&ns.ctx, &i.device_ids, i.template_id).await?;
+impl LabelTarget {
+    async fn ids(&self, ns: &Ns) -> AppResult<Vec<i64>> {
+        match (&self.device_ids, &self.filter) {
+            (Some(ids), _) => Ok(ids.clone()),
+            (None, Some(f)) => {
+                let max = templates::MAX_LABELS as u64;
+                let found = devices::list_all(&ns.ctx, f, max + 1).await?;
+                if found.len() as u64 > max {
+                    return Err(AppError::field(
+                        "filter",
+                        format!("filtru odpovídá víc než {max} zařízení, zužte jej"),
+                    ));
+                }
+                Ok(found.into_iter().map(|d| d.id).collect())
+            }
+            (None, None) => Err(AppError::field("device_ids", "zadejte device_ids nebo filter")),
+        }
+    }
+
+    async fn render(&self, ns: &Ns) -> AppResult<Vec<(String, labels::Rendered)>> {
+        templates::render_many(&ns.ctx, &self.ids(ns).await?, self.template_id).await
+    }
+}
+
+async fn labels_sheet(ns: Ns, Json(i): Json<LabelTarget>) -> AppResult<Response> {
+    let html = templates::sheet(&ns.ctx, &i.ids(&ns).await?, i.template_id).await?;
     Ok(document("text/html; charset=utf-8", html))
 }
 
@@ -547,8 +574,8 @@ async fn devices_export_csv(
 
 #[derive(Deserialize)]
 struct ZipInput {
-    device_ids: Vec<i64>,
-    template_id: Option<i64>,
+    #[serde(flatten)]
+    target: LabelTarget,
     dpi: Option<u32>,
 }
 
@@ -557,7 +584,7 @@ async fn labels_zip(ns: Ns, Json(i): Json<ZipInput>) -> AppResult<Response> {
     if !(72..=1200).contains(&dpi) {
         return Err(AppError::field("dpi", "72–1200"));
     }
-    let items = templates::render_many(&ns.ctx, &i.device_ids, i.template_id).await?;
+    let items = i.target.render(&ns).await?;
     let zip = tokio::task::spawn_blocking(move || export::labels_zip(&items, dpi))
         .await
         .map_err(|e| AppError::Internal(e.into()))??;
@@ -566,8 +593,8 @@ async fn labels_zip(ns: Ns, Json(i): Json<ZipInput>) -> AppResult<Response> {
 
 #[derive(Deserialize)]
 struct PdfInput {
-    device_ids: Vec<i64>,
-    template_id: Option<i64>,
+    #[serde(flatten)]
+    target: LabelTarget,
     #[serde(default)]
     layout: export::PdfLayout,
 }
@@ -578,7 +605,7 @@ async fn labels_pdf(State(state): State<AppState>, ns: Ns, Json(i): Json<PdfInpu
             "export do PDF není nakonfigurován (EVIDENCE_MDCAST_URL)".into(),
         ));
     };
-    let items = templates::render_many(&ns.ctx, &i.device_ids, i.template_id).await?;
+    let items = i.target.render(&ns).await?;
     let pdf = mdcast.labels_pdf(&items, i.layout).await?;
     Ok(download("application/pdf", &export_name(&ns, "stitky", "pdf"), pdf))
 }

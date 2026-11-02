@@ -249,7 +249,7 @@ such a type must have a customer.
 - `GET /devices/{id}/graph.svg?scope=subtree|tree` → `image/svg+xml`; `graph.mmd` → mermaid source.
   `subtree` = ancestors + descendants, `tree` = whole tree from the root.
 - `GET /devices/{id}/audit` → `[AuditEntry]`.
-- `POST /api/labels` `{ device_ids: [..], template_id? }` → `text/html` print sheet.
+- `POST /api/labels` `{ device_ids: [..] | filter: {..}, template_id? }` → `text/html` print sheet.
 
 ### Exports
 
@@ -260,17 +260,19 @@ Downloads carry `Content-Disposition: attachment; filename="<ns>-<what>-<YYYYMMD
   customer_code, customer_name, parent_number, tags, created_at, created_by, updated_at,
   updated_by` + `param.<key>` for every parameter of the exported types. Default: comma
   separated UTF-8; `excel=true`: semicolons + UTF-8 BOM (Excel with a Czech locale).
-- `POST /api/labels/zip` `{ device_ids: [..], template_id?, dpi?: 203 }` → `application/zip`
+- `POST /api/labels/zip` `{ device_ids: [..] | filter: {..}, template_id?, dpi?: 203 }` → `application/zip`
   with `<number>.svg` (or `.html`) per device and, for SVG labels, `png/<number>.png` – black &
   white, sized to the label at `dpi` (203 = 8 dots/mm of common thermal label printers such as
   Niimbot, Brother QL, Zebra; 300 for 300 dpi models).
-- `POST /api/labels/pdf` `{ device_ids: [..], template_id?, layout?: "sheet" | "labels" }` →
+- `POST /api/labels/pdf` `{ device_ids: [..] | filter: {..}, template_id?, layout?: "sheet" | "labels" }` →
   `application/pdf`, rendered by an [mdcast](https://github.com/xmiksay/mdcast) server
   (`EVIDENCE_MDCAST_URL`; `400` when not configured). `sheet` (default) = A4 pages with the
   labels as boxes with cut lines, `labels` = one label per page, page size = label size (label
   printers with a driver, print at 100 %). SVG templates only (`422` for HTML ones).
 
-At most 1000 labels per request. The label size is the template's `width_mm`/`height_mm`,
+The label endpoints take either `device_ids` or `filter` with the filters of
+`GET /api/devices` (`{ q, type_id, parent_id, customer_id, tag_id, root }`, `{}` = all devices);
+`422` with neither. At most 1000 labels per request (a broader filter is a `422` on `filter`). The label size is the template's `width_mm`/`height_mm`,
 else the size of the rendered SVG.
 ## Comments & attachments (any user writes)
 
