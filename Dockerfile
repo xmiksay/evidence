@@ -19,6 +19,9 @@ RUN mkdir src && echo 'fn main() {}' > src/main.rs \
     && cargo build --release --locked && rm -rf src
 COPY src ./src
 COPY --from=web /web/dist ./web/dist
+# release version reported by `evidence --version`, the logs and MCP
+ARG VERSION=dev
+ENV EVIDENCE_VERSION=${VERSION}
 RUN touch src/main.rs && cargo build --release --locked
 
 # --- runtime ------------------------------------------------------------------
@@ -27,7 +30,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 evidence
 COPY --from=build /src/target/release/evidence /usr/local/bin/evidence
-USER evidence
+# last, so the per-build values do not invalidate the cached layers above
+ARG VERSION=dev
+ARG REVISION=unknown
+ARG CREATED=unknown
+LABEL org.opencontainers.image.title="evidence" \
+      org.opencontainers.image.description="Evidence výroby – číselné řady, zařízení, štítky" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.created="${CREATED}"
+USER 10001
 ENV EVIDENCE_BIND=0.0.0.0:8080
 EXPOSE 8080
 ENTRYPOINT ["evidence"]
