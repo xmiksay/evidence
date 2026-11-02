@@ -1,0 +1,262 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { api, toApiError, type ApiError, type Customer, type Device, type DeviceType, type Tag, type Template } from '../api'
+import ErrorBox from '../components/ErrorBox.vue'
+import TagChip from '../components/TagChip.vue'
+import { isEditor } from '../session'
+import { fillWindow, fmtDateTime, prepareWindow, useDebounce } from '../util'
+
+const PER_PAGE = 50
+const route = useRoute()
+const router = useRouter()
+
+const types = ref<DeviceType[]>([])
+const templates = ref<Template[]>([])
+const customers = ref<Customer[]>([])
+const tags = ref<Tag[]>([])
+const items = ref<Device[]>([])
+const total = ref(0)
+const loading = ref(false)
+const err = ref<ApiError | null>(null)
+
+const q = ref(String(route.query.q ?? ''))
+const typeId = ref<number | null>(route.query.type_id ? Number(route.query.type_id) : null)
+const customerId = ref<number | null>(route.query.customer_id ? Number(route.query.customer_id) : null)
+const tagId = ref<number | null>(route.query.tag_id ? Number(route.query.tag_id) : null)
+const rootOnly = ref(route.query.root === 'true')
+const page = ref(Math.max(1, Number(route.query.page ?? 1) || 1))
+
+const selected = ref<Map<number, Device>>(new Map())
+const printTemplate = ref<number | null>(null)
+const printing = ref(false)
+
+const pages = computed(() => Math.max(1, Math.ceil(total.value / PER_PAGE)))
+const allOnPageSelected = computed(() => items.value.length > 0 && items.value.every((d) => selected.value.has(d.id)))
+
+async function load() {
+  loading.value = true
+  err.value = null
+  try {
+    const r = await api.devices.list({
+      q: q.value.trim() || undefined,
+      type_id: typeId.value,
+      customer_id: customerId.value,
+      tag_id: tagId.value,
+      root: rootOnly.value || undefined,
+      page: page.value,
+      per_page: PER_PAGE,
+    })
+    items.value = r.items
+    total.value = r.total
+  } catch (e) {
+    err.value = toApiError(e)
+  } finally {
+    loading.value = false
+  }
+}
+
+function syncQuery() {
+  void router.replace({
+    query: {
+      ...(q.value.trim() ? { q: q.value.trim() } : {}),
+      ...(typeId.value ? { type_id: String(typeId.value) } : {}),
+      ...(customerId.value ? { customer_id: String(customerId.value) } : {}),
+      ...(tagId.value ? { tag_id: String(tagId.value) } : {}),
+      ...(rootOnly.value ? { root: 'true' } : {}),
+      ...(page.value > 1 ? { page: String(page.value) } : {}),
+    },
+  })
+}
+
+const debouncedSearch = useDebounce(() => {
+  page.value = 1
+  syncQuery()
+  void load()
+}, 300)
+
+watch(q, () => debouncedSearch())
+watch([typeId, customerId, tagId, rootOnly], () => {
+  page.value = 1
+  syncQuery()
+  void load()
+})
+
+function goPage(p: number) {
+  page.value = Math.min(Math.max(1, p), pages.value)
+  syncQuery()
+  void load()
+}
+
+function toggle(d: Device) {
+  const m = new Map(selected.value)
+  if (m.has(d.id)) m.delete(d.id)
+  else m.set(d.id, d)
+  selected.value = m
+}
+
+function toggleAll() {
+  const m = new Map(selected.value)
+  if (allOnPageSelected.value) items.value.forEach((d) => m.delete(d.id))
+  else items.value.forEach((d) => m.set(d.id, d))
+  selected.value = m
+}
+
+async function printLabels() {
+  if (!selected.value.size) return
+  const w = prepareWindow()
+  printing.value = true
+  err.value = null
+  try {
+    const html = await api.labels(Array.from(selected.value.keys()), printTemplate.value)
+    fillWindow(w, html)
+  } catch (e) {
+    w?.close()
+    err.value = toApiError(e)
+  } finally {
+    printing.value = false
+  }
+}
+
+onMounted(async () => {
+  void load()
+  try {
+    ;[types.value, templates.value, customers.value, tags.value] = await Promise.all([
+      api.types.list(),
+      api.templates.list(),
+      api.customers.list(),
+      api.tags.list(),
+    ])
+  } catch (e) {
+    err.value = toApiError(e)
+  }
+})
+</script>
+
+<template>
+  <div class="page-head">
+    <h1>Zařízení</h1>
+    <RouterLink v-if="isEditor" :to="{ name: 'device-new' }" class="btn btn-primary">
+      + Nové zařízení
+    </RouterLink>
+  </div>
+
+  <div class="card filters">
+    <input v-model="q" type="search" placeholder="Hledat číslo nebo popis…" class="search" />
+    <select v-model="typeId">
+      <option :value="null">Všechny typy</option>
+      <option v-for="t in types" :key="t.id" :value="t.id">{{ t.code }} – {{ t.name }}</option>
+    </select>
+    <select v-model="customerId" aria-label="Zákazník">
+      <option :value="null">Všichni zákazníci</option>
+      <option v-for="c in customers" :key="c.id" :value="c.id">{{ c.code }} – {{ c.name }}{{ c.active ? '' : ' (neaktivní)' }}</option>
+    </select>
+    <select v-model="tagId" aria-label="Tag">
+      <option :value="null">Všechny tagy</option>
+      <option v-for="t in tags" :key="t.id" :value="t.id">{{ t.name }}</option>
+    </select>
+    <label class="check"><input v-model="rootOnly" type="checkbox" /> Jen kořenová</label>
+    <span class="spacer" />
+    <span class="muted small">Celkem {{ total }}</span>
+  </div>
+
+  <div v-if="selected.size" class="card selbar">
+    <strong>Vybráno: {{ selected.size }}</strong>
+    <button type="button" class="btn btn-sm btn-link" @click="selected = new Map()">Zrušit výběr</button>
+    <span class="spacer" />
+    <label class="small muted" for="tpl">Šablona</label>
+    <select id="tpl" v-model="printTemplate">
+      <option :value="null">Výchozí podle typu</option>
+      <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }} ({{ t.format }})</option>
+    </select>
+    <button type="button" class="btn btn-primary" :disabled="printing" @click="printLabels">
+      {{ printing ? 'Generuji…' : 'Tisknout štítky' }}
+    </button>
+  </div>
+
+  <ErrorBox :error="err" />
+
+  <div class="card table-card">
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th class="col-check">
+              <input type="checkbox" :checked="allOnPageSelected" title="Vybrat vše na stránce" @change="toggleAll" />
+            </th>
+            <th>Číslo</th>
+            <th>Typ</th>
+            <th>Popis</th>
+            <th>Zákazník</th>
+            <th>Tagy</th>
+            <th>Nadřazené</th>
+            <th>Změněno</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="d in items" :key="d.id" :class="{ selected: selected.has(d.id) }">
+            <td class="col-check"><input type="checkbox" :checked="selected.has(d.id)" @change="toggle(d)" /></td>
+            <td class="nowrap">
+              <RouterLink :to="{ name: 'device', params: { id: d.id } }" class="mono">{{ d.number }}</RouterLink>
+            </td>
+            <td><span class="badge" :title="d.device_type.name">{{ d.device_type.code }}</span> {{ d.device_type.name }}</td>
+            <td class="desc">{{ d.description }}</td>
+            <td class="nowrap">
+              <span v-if="d.customer" class="mono" :title="d.customer.name">{{ d.customer.code }}</span>
+              <span v-else class="muted">–</span>
+            </td>
+            <td class="tags"><TagChip v-for="t in d.tags" :key="t.id" :tag="t" /></td>
+            <td class="nowrap">
+              <RouterLink v-if="d.parent" :to="{ name: 'device', params: { id: d.parent.id } }" class="mono">
+                {{ d.parent.number }}
+              </RouterLink>
+              <span v-else class="muted">–</span>
+            </td>
+            <td class="nowrap muted small">{{ fmtDateTime(d.updated_at) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div v-if="loading" class="empty">Načítání…</div>
+    <div v-else-if="!items.length" class="empty">Žádná zařízení</div>
+  </div>
+
+  <div v-if="pages > 1" class="row pager">
+    <button type="button" class="btn btn-sm" :disabled="page <= 1" @click="goPage(1)">«</button>
+    <button type="button" class="btn btn-sm" :disabled="page <= 1" @click="goPage(page - 1)">‹ Předchozí</button>
+    <span class="muted">Strana {{ page }} / {{ pages }}</span>
+    <button type="button" class="btn btn-sm" :disabled="page >= pages" @click="goPage(page + 1)">Další ›</button>
+    <button type="button" class="btn btn-sm" :disabled="page >= pages" @click="goPage(pages)">»</button>
+  </div>
+</template>
+
+<style scoped>
+.filters,
+.selbar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+}
+.selbar {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+.search {
+  flex: 1 1 260px;
+}
+.table-card {
+  padding: 0;
+  overflow: hidden;
+}
+.desc {
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pager {
+  justify-content: center;
+}
+</style>

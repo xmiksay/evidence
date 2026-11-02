@@ -1,0 +1,166 @@
+# Evidence
+
+Evidence výroby: číselné řady, zařízení, typy zařízení, zákazníci, tagy a tisk štítků.
+Jedna binárka v Rustu obsahuje REST API, MCP server, CLI, migrace i zabudované webové UI
+(Vue 3 + TypeScript).
+
+## Model
+
+- **Namespace** – plně izolovaný tenant (vlastní uživatelé, IdP, řady, typy, šablony,
+  zákazníci, tagy, zařízení). **Namespace určuje doména**: každý má `public_url`, UI běží na `/`,
+  API na `/api`. Zakládá se jen přes CLI.
+- **Zákazník** – kód (do čísel přes `{CUST}`), název, IČO, DIČ, adresa, kontakt, poznámka.
+- **Tag** – název + barva, zařízení jich má libovolně.
+- **Čítač** – pořadové číslo; volitelně se nuluje **každý rok** a/nebo **pro každého zákazníka**
+  (oboje = zvlášť pro zákazníka a rok).
+- **Číselná řada** – vzor + čítač. Sdílený čítač dává jednu posloupnost přes více řad
+  (A001, A002, B003), vlastní čítač samostatnou (A001, B001), s resety např.
+  `{CUST}-{YYYY}-{seq:03}` → ACME-2026-001, BETA-2026-001.
+  Zástupné symboly: `{seq}`, `{seq:N}`, `{YYYY}`, `{YY}`, `{MM}`, `{DD}`, `{CUST}`.
+- **Typ zařízení** – řada, schéma parametrů (povinné/volitelné, `text | number | integer | bool |
+  date | enum`, výchozí hodnoty, jednotky), povolené typy předků, šablony štítků (jedna výchozí).
+- **Zařízení** – číslo z řady (přidělí se při vytvoření), typ, popis, parametry (validované
+  schématem typu), předek (kontrola cyklů a povolených typů), zákazník (výchozí od předka;
+  u řad číslovaných podle zákazníka povinný a neměnný) a tagy.
+- **Šablona štítku** – MiniJinja → SVG nebo HTML, filtry `qr` a `mermaid`
+  (crate [`mermaid-svg`](https://crates.io/crates/mermaid-svg)), funkce `device_graph()`.
+- **Audit** – každá změna se snímkem před/po a autorem (uživatel, token, CLI).
+
+## Přihlášení a přístup
+
+Každý namespace má vlastní uživatele, libovolný počet OIDC poskytovatelů (authorization code +
+PKCE, session cookie) a volitelně přihlášení heslem. Druhý faktor: TOTP (s recovery kódy) nebo
+WebAuthn/passkey, vynutitelný zvlášť pro heslo (nastavení namespace) a pro každý IdP
+(`require_mfa`). WebAuthn RP ID, OIDC redirect URI (`<public_url>/api/auth/oidc/callback`)
+a příznak `Secure` cookie se odvozují z domény namespace.
+
+Role: `viewer`, `editor` (zařízení, zákazníci, tagy), `admin` (vše ostatní).
+
+**Personal access tokeny** (`Authorization: Bearer evd_…`) pro skripty a MCP: vytváří si je
+uživatel v UI (Účet → API tokeny) nebo admin přes CLI; scope `read` / `write`, nikdy víc, než
+smí jejich uživatel.
+
+## MCP server
+
+`POST https://<doména namespace>/mcp` (Streamable HTTP, bezstavový) s hlavičkou
+`Authorization: Bearer <token>`. Nástroje: hledání a detail zařízení, strom (mermaid),
+historie, možní předci, vytvoření a úprava zařízení, typy se schématy, řady s náhledem dalšího
+čísla, zjednodušený seznam zákazníků (jen čtení), tagy.
+
+Příklad konfigurace klienta (Claude Code):
+
+```sh
+claude mcp add --transport http evidence https://vyroba.acme.cz/mcp \
+  --header "Authorization: Bearer evd_…"
+```
+
+## Vývoj
+
+```sh
+docker compose up -d postgres
+cp .env.example .env
+(cd web && npm install && npm run build)       # UI se zabuduje do binárky
+cargo run -- migrate up
+cargo run -- ns create acme "ACME s.r.o." --url http://localhost:8080
+cargo run -- user --ns acme create admin --role admin   # vypíše vygenerované heslo
+cargo run -- serve                             # http://localhost:8080
+```
+
+Další namespace lokálně např. `--url http://beta.localhost:8080` (prohlížeče směrují
+`*.localhost` na 127.0.0.1). UI s hot reloadem: `cd web && npm run dev`
+(proxy `/api` a `/mcp` → `localhost:8080`). V debug buildu se `web/dist` čte z disku,
+v release se zabuduje – před `cargo build --release` spusťte `npm run build`.
+
+Testy: `cargo test` (jednotkové) a `scripts/smoke.sh` (end-to-end CLI + REST + PAT + MCP
+proti prázdné databázi v `$DATABASE_URL` – **databázi smaže**).
+
+## Docker
+
+```sh
+docker build -t evidence .
+docker run -e DATABASE_URL=postgres://… -p 8080:8080 evidence            # serve (migruje)
+docker run --rm -e DATABASE_URL=postgres://… evidence ns create acme "ACME" --url https://vyroba.acme.cz
+```
+
+Nebo celý stack: `docker compose --profile app up --build`.
+Za reverzní proxy nastavte `EVIDENCE_TRUST_FORWARDED_HOST=true`, pokud proxy nepředává `Host`.
+
+## CI/CD (GitHub Actions)
+
+- `ci.yml` (push na `master`, PR): build a typová kontrola UI → `cargo fmt --check`, clippy
+  s `-D warnings`, testy, smoke test proti PostgreSQL → Docker image; na `master` se publikuje do
+  `ghcr.io/<owner>/<repo>` s tagy `master` a `sha-…`.
+- `release.yml` (tag `v*`): multiplatformní image (`amd64`, `arm64`) s tagy `X.Y.Z`, `X.Y`,
+  `latest` a GitHub release s poznámkami.
+
+## CLI
+
+Namespace se zadává `--ns <slug>` nebo `EVIDENCE_NS`. Výstupy jsou JSON.
+
+```sh
+evidence ns create acme "ACME s.r.o." --url https://vyroba.acme.cz
+evidence ns set acme --local-require-mfa true
+evidence idp --ns acme add --slug google --name Google --issuer https://accounts.google.com \
+    --client-id … --client-secret … --auto-provision --default-role viewer
+evidence user --ns acme link-idp jan google <sub>
+evidence token --ns acme create --user jan --name mcp --scope write --days 90
+
+evidence customer put --code ACME --name "ACME s.r.o." --ico 12345678
+evidence tag put servis --color "#e11d48"
+
+evidence counter create global
+evidence series create --code A --name "Řada A" --pattern "A{seq:03}" --counter global
+evidence series create --code Z --name Zakázky --pattern "{CUST}-{YYYY}-{seq:03}" --yearly --per-customer
+evidence series preview Z --customer ACME
+evidence template put --name "Štítek 60x30" --file examples/label-60x30.svg --width-mm 60 --height-mm 30
+evidence type put --code ZAK --name Zakázka --series Z --templates "Štítek 60x30"
+evidence type put --code PLC --name "Řídicí jednotka" --series A --params examples/params-plc.json \
+    --parents ZAK --templates "Štítek 60x30"
+
+evidence device create --type ZAK --customer ACME --tag servis --description "Lis"   # → ACME-2026-001
+evidence device create --type PLC --parent ACME-2026-001 -p voltage=24 -p color=red  # zákazník od předka
+evidence device update A001 -p voltage=230 --tag "Nová linka" --untag servis
+evidence device label A001 -o a001.svg
+evidence device graph A001 --tree --svg -o strom.svg
+evidence audit --entity device
+```
+
+## Šablony štítků
+
+```jinja
+<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="30mm" viewBox="0 0 60 30">
+  {{ device.number | qr(size=26, x=2, y=2) }}
+  <text x="30" y="9" font-size="5">{{ device.number }}</text>
+  <text x="30" y="15" font-size="3.5">{{ device.params.voltage }} V</text>
+  {% if customer %}<text x="30" y="25" font-size="3">{{ customer.name }}</text>{% endif %}
+</svg>
+```
+
+Kontext: `device` (vč. `params`, `device_type`, `parent`, `customer`, `tags`, `ancestors`,
+`children`), `customer` (plné údaje), `namespace`, `now`, `width_mm`, `height_mm`.
+
+- `qr(size|width|height, x, y, ec="L|M|Q|H")` – vloží `<svg>` s QR kódem.
+- `mermaid(...)` – vykreslí mermaid zdroj na SVG se stejnými argumenty umístění,
+  např. `{{ device_graph() | mermaid(width="100%") }}`.
+
+Hodnoty se automaticky escapují. Tisk více štítků: `POST /api/labels` nebo výběr v seznamu.
+
+## Struktura
+
+```
+src/
+  main.rs         start serveru / CLI
+  cli.rs          příkazy CLI
+  api/            REST (axum): auth, account + tokeny, data; namespace podle domény
+  mcp.rs          MCP server (Streamable HTTP, Bearer PAT)
+  auth/           hesla, session, TOTP, WebAuthn, OIDC, PAT, krátkodobé flow
+  service/        doménová logika sdílená API, MCP a CLI (+ audit)
+  numbering.rs    vzory řad a atomické přidělování čísel (rok × zákazník)
+  params.rs       schéma a validace parametrů
+  labels.rs       MiniJinja + QR + mermaid
+  migration/      SeaORM migrace (SQL)
+  entity/         SeaORM entity
+web/              Vue 3 + TS SPA
+docs/API.md       popis REST API, tokenů a MCP
+scripts/smoke.sh  end-to-end test
+```
