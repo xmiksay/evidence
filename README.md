@@ -95,6 +95,10 @@ Za reverzní proxy nastavte `EVIDENCE_TRUST_FORWARDED_HOST=true`, pokud proxy ne
 - **Git tag** ve tvaru `YYYY.M.N` (např. `2026.11.1`; validní semver → strategie `semver`)
   publikuje přes `release.yml` image `:2026.11.1` a `:latest`. Samotný release (nasazení)
   se řeší v jiném repozitáři.
+- **Verze** je v `Cargo.toml` a `web/package.json` (+ lock soubory) a musí se shodovat –
+  hlídá to `scripts/check-version.sh` v CI. Tag musí odpovídat této verzi, jinak se image
+  nevydá: nejdřív PR se zvýšením verze (`cargo` + `npm version X --no-git-tag-version`),
+  po mergi tag na `master`.
 
 Verze je zapečená v binárce (`evidence --version`, log při startu, MCP) i v OCI labelech image
 (`org.opencontainers.image.version|revision|created`). Pro Kubernetes: `/healthz` (liveness),
