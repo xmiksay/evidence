@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::api::Ns;
 use crate::error::{AppError, AppResult};
-use crate::service::{audit, customers, device_types, devices, tags};
+use crate::service::{attachments, audit, comments, customers, device_types, devices, tags};
 use crate::state::AppState;
 
 const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -20,7 +20,8 @@ const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS: &str = "Evidence výroby: zařízení s čísly podle vzoru typu, typy zařízení \
 (schéma parametrů, povolené typy předků), zákazníci a tagy. Zařízení se adresují číslem \
 (např. A001), typy kódem, zákazníci kódem, tagy názvem. Před vytvořením zařízení si přečti \
-list_device_types (povinné parametry, povolení předci, zda typ vyžaduje zákazníka).";
+list_device_types (povinné parametry, povolení předci, zda typ vyžaduje zákazníka). \
+Zařízení mají komentáře (markdown) a přílohy; obsah příloh se přes MCP nepřenáší.";
 
 pub async fn not_allowed() -> Response {
     (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "POST")]).into_response()
@@ -204,6 +205,31 @@ fn tool_list() -> Vec<Value> {
             &["number"],
         ),
         tool(
+            "list_comments",
+            "Komentáře zařízení",
+            "Komentáře zařízení (nejstarší první), text v markdownu, s přílohami jednotlivých komentářů.",
+            true,
+            json!({ "number": s("číslo zařízení") }),
+            &["number"],
+        ),
+        tool(
+            "add_comment",
+            "Přidat komentář",
+            "Přidá komentář k zařízení. Text je markdown.",
+            false,
+            json!({ "number": s("číslo zařízení"), "text": s("text komentáře (markdown)") }),
+            &["number", "text"],
+        ),
+        tool(
+            "list_attachments",
+            "Přílohy zařízení",
+            "Všechny přílohy zařízení včetně příloh komentářů (název, typ, velikost, autor, comment_id). \
+             Obsah souborů se přes MCP nepřenáší – `url` je ke stažení přes REST API se stejným tokenem.",
+            true,
+            json!({ "number": s("číslo zařízení") }),
+            &["number"],
+        ),
+        tool(
             "parent_candidates",
             "Možní předci",
             "Zařízení, která mohou být předkem zařízení daného typu (podle povolených typů předků). \
@@ -309,6 +335,13 @@ struct NumberArgs {
     number: String,
     scope: Option<devices::GraphScope>,
     limit: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CommentArgs {
+    number: String,
+    text: String,
 }
 
 #[derive(Deserialize)]
@@ -460,6 +493,22 @@ async fn call(ns: &Ns, name: &str, a: Value) -> AppResult<Value> {
             let id = device_id(ns, &a.number).await?;
             let entries = audit::list(ctx, Some("device"), Some(id), a.limit.unwrap_or(50).min(200)).await?;
             Ok(json!({ "entries": entries }))
+        }
+        "list_comments" => {
+            let a: NumberArgs = args(a)?;
+            Ok(json!({ "comments": comments::list(ctx, device_id(ns, &a.number).await?).await? }))
+        }
+        "add_comment" => {
+            ns.writer()?;
+            let a: CommentArgs = args(a)?;
+            let id = device_id(ns, &a.number).await?;
+            Ok(to(
+                &comments::create(ctx, id, comments::CommentInput { body: a.text }).await?
+            ))
+        }
+        "list_attachments" => {
+            let a: NumberArgs = args(a)?;
+            Ok(json!({ "attachments": attachments::list(ctx, device_id(ns, &a.number).await?).await? }))
         }
         "parent_candidates" => {
             let a: CandidatesArgs = args(a)?;

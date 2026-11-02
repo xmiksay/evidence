@@ -36,7 +36,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/tokens", get(account::tokens_all))
         .route("/api/tokens/{id}", delete(account::tokens_revoke_any))
         .merge(account::router())
-        .nest("/api", data::router())
+        .nest("/api", data::router(&state))
         .route(
             "/mcp",
             post(crate::mcp::handle)
@@ -167,6 +167,11 @@ impl Ns {
         self.at_least("admin")
     }
 
+    /// Any user of the namespace, but not a read-only token (comments, attachments).
+    pub fn writer(&self) -> AppResult<()> {
+        self.at_least("viewer")
+    }
+
     fn at_least(&self, role: &str) -> AppResult<()> {
         if !self.can_write {
             return Err(AppError::Forbidden("token má jen oprávnění ke čtení".into()));
@@ -198,6 +203,8 @@ impl Ns {
                 db: state.db.clone(),
                 ns: t.namespace,
                 actor: format!("{} (token {})", t.user.username, t.token.name),
+                user_id: Some(t.user.id),
+                storage: state.storage.clone(),
             },
         }))
     }
@@ -217,7 +224,9 @@ impl FromRequestParts<AppState> for Ns {
             ctx: Ctx {
                 db: state.db.clone(),
                 ns: cur.namespace,
+                user_id: Some(cur.user.id),
                 actor: cur.user.username,
+                storage: state.storage.clone(),
             },
         })
     }

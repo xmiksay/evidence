@@ -1,6 +1,8 @@
 //! Business logic shared by the REST API and the CLI. Every operation is scoped to a namespace.
 
+pub mod attachments;
 pub mod audit;
+pub mod comments;
 pub mod counters;
 pub mod customers;
 pub mod device_types;
@@ -14,6 +16,7 @@ pub mod users;
 use sea_orm::DatabaseConnection;
 
 use crate::entity::namespace;
+use crate::storage::Storage;
 
 /// Who does what where.
 #[derive(Clone)]
@@ -22,6 +25,10 @@ pub struct Ctx {
     pub ns: namespace::Model,
     /// Username recorded in the audit log and `created_by`/`updated_by`.
     pub actor: String,
+    /// The acting user, `None` for the CLI.
+    pub user_id: Option<i64>,
+    /// Attachment storage, `None` when no bucket is configured.
+    pub storage: Option<Storage>,
 }
 
 impl Ctx {

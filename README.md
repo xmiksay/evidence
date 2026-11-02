@@ -22,6 +22,10 @@ Jedna binárka v Rustu obsahuje REST API, MCP server, CLI, migrace i zabudované
 - **Zařízení** – číslo podle typu (přidělí se při vytvoření), typ, popis, parametry (validované
   schématem typu), předek (kontrola cyklů a povolených typů), zákazník (výchozí od předka;
   u typů číslovaných podle zákazníka povinný a neměnný) a tagy.
+- **Komentáře** – k zařízení, čas + autor + text v markdownu; komentovat může každý uživatel,
+  upravit/smazat autor nebo admin.
+- **Přílohy** – soubory k zařízení, volitelně ke konkrétnímu komentáři; uložené v S3 bucketu
+  (výchozí [Garage](https://garagehq.deuxfleurs.fr/)), stahují se vždy přes API.
 - **Šablona štítku** – MiniJinja → SVG nebo HTML, filtry `qr` a `mermaid`
   (crate [`mermaid-svg`](https://crates.io/crates/mermaid-svg)), funkce `device_graph()`.
 - **Audit** – každá změna se snímkem před/po a autorem (uživatel, token, CLI).
@@ -45,7 +49,8 @@ smí jejich uživatel.
 `POST https://<doména namespace>/mcp` (Streamable HTTP, bezstavový) s hlavičkou
 `Authorization: Bearer <token>`. Nástroje: hledání a detail zařízení, strom (mermaid),
 historie, možní předci, vytvoření a úprava zařízení, typy se schématy, vzorem a náhledem dalšího
-čísla, zjednodušený seznam zákazníků (jen čtení), tagy.
+čísla, zjednodušený seznam zákazníků (jen čtení), tagy, komentáře (čtení a přidání) a seznam
+příloh (jen metadata, obsah se přes MCP nepřenáší).
 
 Příklad konfigurace klienta (Claude Code):
 
@@ -57,7 +62,8 @@ claude mcp add --transport http evidence https://vyroba.acme.cz/mcp \
 ## Vývoj
 
 ```sh
-docker compose up -d postgres
+docker compose up -d postgres garage
+scripts/garage-dev.sh                          # layout, bucket `evidence`, klíč z .env.example
 cp .env.example .env
 (cd web && npm install && npm run build)       # UI se zabuduje do binárky
 cargo run -- migrate up
@@ -72,7 +78,23 @@ Další namespace lokálně např. `--url http://beta.localhost:8080` (prohlíž
 v release se zabuduje – před `cargo build --release` spusťte `npm run build`.
 
 Testy: `cargo test` (jednotkové) a `scripts/smoke.sh` (end-to-end CLI + REST + PAT + MCP
-proti prázdné databázi v `$DATABASE_URL` – **databázi smaže**).
+proti prázdné databázi v `$DATABASE_URL` – **databázi smaže**; přílohy testuje, jen když je
+nastaven `EVIDENCE_S3_BUCKET`).
+
+### Úložiště příloh (S3)
+
+| Proměnná | Výchozí | |
+|---|---|---|
+| `EVIDENCE_S3_BUCKET` | – | bez bucketu jsou přílohy vypnuté |
+| `EVIDENCE_S3_ENDPOINT` | – (AWS) | např. `http://garage:3900` |
+| `EVIDENCE_S3_REGION` | `garage` | region Garage (`s3_region` v `garage.toml`) |
+| `EVIDENCE_S3_ACCESS_KEY_ID`, `EVIDENCE_S3_SECRET_ACCESS_KEY` | – | jinak `AWS_*` |
+| `EVIDENCE_S3_PREFIX` | – | prefix klíčů; objekty jsou `<prefix>/<namespace>/devices/<id>/<uuid>` |
+| `EVIDENCE_S3_VIRTUAL_HOSTED` | `false` | path-style (Garage) / virtual-hosted požadavky |
+| `EVIDENCE_MAX_UPLOAD_MB` | `50` | max. velikost jednoho uploadu |
+
+Garage: `garage bucket create evidence`, `garage key create evidence`,
+`garage bucket allow --read --write evidence --key evidence`.
 
 ## Docker
 
@@ -134,6 +156,11 @@ evidence device create --type PLC --parent ACME-2026-001 -p voltage=24 -p color=
 evidence device update A001 -p voltage=230 --tag "Nová linka" --untag servis
 evidence device label A001 -o a001.svg
 evidence device graph A001 --tree --svg -o strom.svg
+evidence comment add A001 "**Revize** OK"          # bez textu se čte ze stdin
+evidence comment list A001
+evidence attachment upload A001 foto.jpg protokol.pdf --comment 7
+evidence attachment list A001
+evidence attachment download 3 -o foto.jpg
 evidence audit --entity device
 ```
 

@@ -8,10 +8,14 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::auth::pat;
-use crate::config::{DbArgs, ServeArgs};
+use crate::config::{DbArgs, ServeArgs, StorageArgs};
 use crate::error::{AppError, AppResult};
 use crate::migration::Migrator;
-use crate::service::{self, Ctx, counters, customers, device_types, devices, idps, namespaces, tags, templates, users};
+use crate::service::{
+    self, Ctx, attachments, comments, counters, customers, device_types, devices, idps, namespaces, tags, templates,
+    users,
+};
+use crate::storage::Storage;
 
 #[derive(Parser)]
 #[command(
@@ -22,6 +26,8 @@ use crate::service::{self, Ctx, counters, customers, device_types, devices, idps
 pub struct Cli {
     #[command(flatten)]
     pub db: DbArgs,
+    #[command(flatten)]
+    pub storage: StorageArgs,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -54,6 +60,10 @@ pub enum Command {
     Template(Scoped<TemplateCmd>),
     /// Devices
     Device(Scoped<DeviceCmd>),
+    /// Comments of devices (markdown)
+    Comment(Scoped<CommentCmd>),
+    /// Attachments of devices (stored in S3)
+    Attachment(Scoped<AttachmentCmd>),
     /// Audit log
     Audit {
         #[arg(long, env = "EVIDENCE_NS")]
@@ -435,6 +445,44 @@ pub enum DeviceCmd {
     },
 }
 
+#[derive(Subcommand)]
+pub enum CommentCmd {
+    /// Comments of a device with their attachments
+    List { number: String },
+    /// Add a comment; without TEXT it is read from stdin
+    Add { number: String, text: Option<String> },
+    /// Replace the text of a comment; without TEXT it is read from stdin
+    Edit { id: i64, text: Option<String> },
+    /// Delete a comment together with its attachments
+    Delete { id: i64 },
+}
+
+#[derive(Subcommand)]
+pub enum AttachmentCmd {
+    /// All attachments of a device (also those of its comments)
+    List {
+        number: String,
+    },
+    /// Upload files to a device
+    Upload {
+        number: String,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Attach to this comment of the device
+        #[arg(long)]
+        comment: Option<i64>,
+    },
+    /// Download an attachment (stdout without --output)
+    Download {
+        id: i64,
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    Delete {
+        id: i64,
+    },
+}
+
 fn print<T: Serialize>(v: &T) {
     println!("{}", serde_json::to_string_pretty(v).expect("serializable"));
 }
@@ -443,11 +491,13 @@ fn actor() -> String {
     format!("cli:{}", std::env::var("USER").unwrap_or_else(|_| "unknown".into()))
 }
 
-async fn ctx(db: &DatabaseConnection, ns: &str) -> AppResult<Ctx> {
+async fn ctx(db: &DatabaseConnection, storage: &Option<Storage>, ns: &str) -> AppResult<Ctx> {
     Ok(Ctx {
         db: db.clone(),
         ns: namespaces::by_slug(db, ns).await?,
         actor: actor(),
+        user_id: None,
+        storage: storage.clone(),
     })
 }
 
@@ -560,11 +610,11 @@ fn cli_err(e: AppError) -> anyhow::Error {
     }
 }
 
-pub async fn run(db: DatabaseConnection, command: Command) -> anyhow::Result<()> {
-    run_inner(db, command).await.map_err(cli_err)
+pub async fn run(db: DatabaseConnection, storage: Option<Storage>, command: Command) -> anyhow::Result<()> {
+    run_inner(db, storage, command).await.map_err(cli_err)
 }
 
-async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
+async fn run_inner(db: DatabaseConnection, storage: Option<Storage>, command: Command) -> AppResult<()> {
     match command {
         Command::Serve(_) => unreachable!("handled in main"),
         Command::Migrate(cmd) => match cmd {
@@ -593,7 +643,7 @@ async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
                 if let Some(u) = url.as_deref() {
                     namespaces::set_public_url(&db, &slug, u).await?;
                 }
-                let ctx = ctx(&db, &slug).await?;
+                let ctx = ctx(&db, &storage, &slug).await?;
                 let cur = namespaces::Settings::from(&ctx.ns);
                 let s = namespaces::Settings {
                     name: name.unwrap_or(cur.name),
@@ -605,7 +655,7 @@ async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
             }
         },
         Command::User(Scoped { ns, cmd }) => {
-            let ctx = ctx(&db, &ns).await?;
+            let ctx = ctx(&db, &storage, &ns).await?;
             match cmd {
                 UserCmd::List => print(&users::list(&ctx).await?),
                 UserCmd::Create {
@@ -699,7 +749,7 @@ async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
             }
         }
         Command::Idp(Scoped { ns, cmd }) => {
-            let ctx = ctx(&db, &ns).await?;
+            let ctx = ctx(&db, &storage, &ns).await?;
             match cmd {
                 IdpCmd::List => print(&idps::list(&ctx).await?),
                 IdpCmd::Add {
@@ -767,7 +817,7 @@ async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
             }
         }
         Command::Customer(Scoped { ns, cmd }) => {
-            let ctx = ctx(&db, &ns).await?;
+            let ctx = ctx(&db, &storage, &ns).await?;
             match cmd {
                 CustomerCmd::List { q } => {
                     print(&customers::list(&ctx, customers::ListQuery { q, active: None }).await?)
@@ -809,7 +859,7 @@ async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
             }
         }
         Command::Tag(Scoped { ns, cmd }) => {
-            let ctx = ctx(&db, &ns).await?;
+            let ctx = ctx(&db, &storage, &ns).await?;
             match cmd {
                 TagCmd::List => print(&tags::list(&ctx).await?),
                 TagCmd::Put { name, color } => {
@@ -830,7 +880,7 @@ async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
             }
         }
         Command::Token(Scoped { ns, cmd }) => {
-            let ctx = ctx(&db, &ns).await?;
+            let ctx = ctx(&db, &storage, &ns).await?;
             match cmd {
                 TokenCmd::List => print(&pat::list_for_namespace(&db, ctx.ns_id()).await?),
                 TokenCmd::Create {
@@ -857,7 +907,7 @@ async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
             }
         }
         Command::Counter(Scoped { ns, cmd }) => {
-            let ctx = ctx(&db, &ns).await?;
+            let ctx = ctx(&db, &storage, &ns).await?;
             match cmd {
                 CounterCmd::List => print(&counters::list(&ctx).await?),
                 CounterCmd::Create {
@@ -878,7 +928,7 @@ async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
             }
         }
         Command::Type(Scoped { ns, cmd }) => {
-            let ctx = ctx(&db, &ns).await?;
+            let ctx = ctx(&db, &storage, &ns).await?;
             match cmd {
                 TypeCmd::List => print(&device_types::list(&ctx).await?),
                 TypeCmd::Show { code } => print(&type_by_code(&ctx, &code).await?),
@@ -986,7 +1036,7 @@ async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
             }
         }
         Command::Template(Scoped { ns, cmd }) => {
-            let ctx = ctx(&db, &ns).await?;
+            let ctx = ctx(&db, &storage, &ns).await?;
             match cmd {
                 TemplateCmd::List => print(&templates::list(&ctx).await?),
                 TemplateCmd::Put {
@@ -1017,11 +1067,19 @@ async fn run_inner(db: DatabaseConnection, command: Command) -> AppResult<()> {
             }
         }
         Command::Device(Scoped { ns, cmd }) => {
-            let ctx = ctx(&db, &ns).await?;
+            let ctx = ctx(&db, &storage, &ns).await?;
             device_cmd(&ctx, cmd).await?;
         }
+        Command::Comment(Scoped { ns, cmd }) => {
+            let ctx = ctx(&db, &storage, &ns).await?;
+            comment_cmd(&ctx, cmd).await?;
+        }
+        Command::Attachment(Scoped { ns, cmd }) => {
+            let ctx = ctx(&db, &storage, &ns).await?;
+            attachment_cmd(&ctx, cmd).await?;
+        }
         Command::Audit { ns, entity, id, limit } => {
-            let ctx = ctx(&db, &ns).await?;
+            let ctx = ctx(&db, &storage, &ns).await?;
             print(&service::audit::list(&ctx, entity.as_deref(), id, limit).await?);
         }
     }
@@ -1181,6 +1239,80 @@ async fn device_cmd(ctx: &Ctx, cmd: DeviceCmd) -> AppResult<()> {
             let out = if svg { crate::labels::mermaid_to_svg(&src)? } else { src };
             write_out(output, &out)?;
         }
+    }
+    Ok(())
+}
+
+fn text_or_stdin(text: Option<String>) -> anyhow::Result<String> {
+    match text {
+        Some(t) => Ok(t),
+        None => {
+            let mut s = String::new();
+            std::io::stdin().read_to_string(&mut s)?;
+            Ok(s)
+        }
+    }
+}
+
+async fn comment_cmd(ctx: &Ctx, cmd: CommentCmd) -> AppResult<()> {
+    match cmd {
+        CommentCmd::List { number } => {
+            let d = devices::find_by_number(ctx, &number).await?;
+            print(&comments::list(ctx, d.id).await?);
+        }
+        CommentCmd::Add { number, text } => {
+            let d = devices::find_by_number(ctx, &number).await?;
+            let body = text_or_stdin(text)?;
+            print(&comments::create(ctx, d.id, comments::CommentInput { body }).await?);
+        }
+        CommentCmd::Edit { id, text } => {
+            let body = text_or_stdin(text)?;
+            print(&comments::update(ctx, id, comments::CommentInput { body }, true).await?);
+        }
+        CommentCmd::Delete { id } => comments::delete(ctx, id, true).await?,
+    }
+    Ok(())
+}
+
+async fn attachment_cmd(ctx: &Ctx, cmd: AttachmentCmd) -> AppResult<()> {
+    match cmd {
+        AttachmentCmd::List { number } => {
+            let d = devices::find_by_number(ctx, &number).await?;
+            print(&attachments::list(ctx, d.id).await?);
+        }
+        AttachmentCmd::Upload { number, files, comment } => {
+            let d = devices::find_by_number(ctx, &number).await?;
+            let mut uploads = Vec::with_capacity(files.len());
+            for f in files {
+                let data = tokio::fs::read(&f)
+                    .await
+                    .map_err(|e| anyhow::anyhow!("{}: {e}", f.display()))?;
+                uploads.push(attachments::Upload {
+                    file_name: f
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    content_type: None,
+                    data: data.into(),
+                });
+            }
+            print(&attachments::upload(ctx, d.id, comment, uploads, true).await?);
+        }
+        AttachmentCmd::Download { id, output } => {
+            use futures::StreamExt;
+            use tokio::io::AsyncWriteExt;
+            let (_, mut stream) = attachments::download(ctx, id).await?;
+            let mut out: Box<dyn tokio::io::AsyncWrite + Unpin> = match &output {
+                Some(p) => Box::new(tokio::fs::File::create(p).await.map_err(anyhow::Error::from)?),
+                None => Box::new(tokio::io::stdout()),
+            };
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.map_err(|e| anyhow::anyhow!("S3: {e}"))?;
+                out.write_all(&chunk).await.map_err(anyhow::Error::from)?;
+            }
+            out.flush().await.map_err(anyhow::Error::from)?;
+        }
+        AttachmentCmd::Delete { id } => attachments::delete(ctx, id, true).await?,
     }
     Ok(())
 }

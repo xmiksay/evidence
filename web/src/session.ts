@@ -43,3 +43,8 @@ export function hasRole(min: Role): boolean {
 
 export const isEditor = computed(() => hasRole('editor'))
 export const isAdmin = computed(() => hasRole('admin'))
+
+/** Comments and attachments: the author changes their own, an admin any. */
+export function canModify(ownerId: number | null): boolean {
+  return isAdmin.value || (ownerId !== null && ownerId === session.value?.user.id)
+}
