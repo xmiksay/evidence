@@ -11,6 +11,7 @@ use webauthn_rs::Webauthn;
 use crate::config::ServeArgs;
 use crate::entity::namespace;
 use crate::error::{AppError, AppResult};
+use crate::storage::Storage;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -19,6 +20,8 @@ pub struct AppState {
     pub http: openidconnect::reqwest::Client,
     /// Discovered OIDC provider metadata per issuer URL.
     pub oidc_meta: Arc<Mutex<HashMap<String, (Instant, CoreProviderMetadata)>>>,
+    /// Attachment storage, `None` when no bucket is configured.
+    pub storage: Option<Storage>,
 }
 
 impl AppState {

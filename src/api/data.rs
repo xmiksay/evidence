@@ -1,18 +1,23 @@
-use axum::extract::{Path, Query};
-use axum::http::StatusCode;
-use axum::response::Response;
+use axum::body::Body;
+use axum::extract::{DefaultBodyLimit, Multipart, Path, Query};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{Ns, document};
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::labels;
-use crate::service::{audit, counters, customers, device_types, devices, idps, namespaces, tags, templates, users};
+use crate::service::{
+    attachments, audit, comments, counters, customers, device_types, devices, idps, namespaces, tags, templates, users,
+};
 use crate::state::AppState;
 
-pub fn router() -> Router<AppState> {
+pub fn router(state: &AppState) -> Router<AppState> {
+    // one upload request (all its files) plus some room for the multipart framing
+    let upload_limit = state.storage.as_ref().map_or(0, |s| s.max_size as usize) + 1024 * 1024;
     Router::new()
         .route("/counters", get(counters_list).post(counters_create))
         .route(
@@ -49,6 +54,19 @@ pub fn router() -> Router<AppState> {
         .route("/devices/{id}/graph.svg", get(devices_graph_svg))
         .route("/devices/{id}/graph.mmd", get(devices_graph_mmd))
         .route("/devices/{id}/audit", get(devices_audit))
+        .route("/devices/{id}/comments", get(comments_list).post(comments_create))
+        .route(
+            "/devices/{id}/attachments",
+            get(attachments_list)
+                .post(attachments_upload)
+                .layer(DefaultBodyLimit::max(upload_limit)),
+        )
+        .route(
+            "/comments/{id}",
+            get(comments_get).put(comments_update).delete(comments_delete),
+        )
+        .route("/attachments/{id}", get(attachments_get).delete(attachments_delete))
+        .route("/attachments/{id}/content", get(attachments_content))
         .route("/labels", post(labels_sheet))
         .route("/audit", get(audit_list))
         .route("/settings", get(settings_get).put(settings_update))
@@ -303,6 +321,162 @@ async fn devices_graph_mmd(ns: Ns, Path(p): Path<Item>, Query(q): Query<GraphQue
 async fn devices_audit(ns: Ns, Path(p): Path<Item>) -> AppResult<Json<Vec<audit::AuditEntry>>> {
     devices::find(&ns.ctx.db, &ns.ctx, p.id).await?;
     Ok(Json(audit::list(&ns.ctx, Some("device"), Some(p.id), 200).await?))
+}
+
+// --- comments & attachments -------------------------------------------------
+
+async fn comments_list(ns: Ns, Path(p): Path<Item>) -> AppResult<Json<Vec<comments::CommentDto>>> {
+    Ok(Json(comments::list(&ns.ctx, p.id).await?))
+}
+async fn comments_get(ns: Ns, Path(p): Path<Item>) -> AppResult<Json<comments::CommentDto>> {
+    Ok(Json(comments::get(&ns.ctx, p.id).await?))
+}
+async fn comments_create(
+    ns: Ns,
+    Path(p): Path<Item>,
+    Json(i): Json<comments::CommentInput>,
+) -> AppResult<Json<comments::CommentDto>> {
+    ns.writer()?;
+    Ok(Json(comments::create(&ns.ctx, p.id, i).await?))
+}
+async fn comments_update(
+    ns: Ns,
+    Path(p): Path<Item>,
+    Json(i): Json<comments::CommentInput>,
+) -> AppResult<Json<comments::CommentDto>> {
+    ns.writer()?;
+    Ok(Json(comments::update(&ns.ctx, p.id, i, ns.admin().is_ok()).await?))
+}
+async fn comments_delete(ns: Ns, Path(p): Path<Item>) -> AppResult<StatusCode> {
+    ns.writer()?;
+    comments::delete(&ns.ctx, p.id, ns.admin().is_ok()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn attachments_list(ns: Ns, Path(p): Path<Item>) -> AppResult<Json<Vec<attachments::AttachmentDto>>> {
+    Ok(Json(attachments::list(&ns.ctx, p.id).await?))
+}
+async fn attachments_get(ns: Ns, Path(p): Path<Item>) -> AppResult<Json<attachments::AttachmentDto>> {
+    Ok(Json(attachments::get(&ns.ctx, p.id).await?))
+}
+async fn attachments_delete(ns: Ns, Path(p): Path<Item>) -> AppResult<StatusCode> {
+    ns.writer()?;
+    attachments::delete(&ns.ctx, p.id, ns.admin().is_ok()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `multipart/form-data`: one or more `file` parts, optionally `comment_id`.
+async fn attachments_upload(
+    ns: Ns,
+    Path(p): Path<Item>,
+    mut form: Multipart,
+) -> AppResult<Json<Vec<attachments::AttachmentDto>>> {
+    ns.writer()?;
+    attachments::storage(&ns.ctx)?;
+    let bad = |e: axum::extract::multipart::MultipartError| {
+        AppError::BadRequest(format!("neplatný formulář: {}", e.body_text()))
+    };
+    let mut files = Vec::new();
+    let mut comment_id = None;
+    while let Some(field) = form.next_field().await.map_err(bad)? {
+        match field.name() {
+            Some("file") => {
+                let file_name = field.file_name().unwrap_or_default().to_string();
+                let content_type = field.content_type().map(str::to_string);
+                let data = field.bytes().await.map_err(bad)?;
+                files.push(attachments::Upload {
+                    file_name,
+                    content_type,
+                    data,
+                });
+            }
+            Some("comment_id") => {
+                let v = field.text().await.map_err(bad)?;
+                let v = v.trim();
+                if !v.is_empty() {
+                    comment_id = Some(
+                        v.parse::<i64>()
+                            .map_err(|_| AppError::field("comment_id", "neplatné číslo"))?,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(Json(
+        attachments::upload(&ns.ctx, p.id, comment_id, files, ns.admin().is_ok()).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct ContentQuery {
+    /// Force `Content-Disposition: attachment`.
+    #[serde(default)]
+    download: bool,
+}
+
+/// Types safe to show inline on our origin (no script: SVG and HTML are always downloaded).
+fn inline_safe(content_type: &str) -> bool {
+    matches!(
+        content_type,
+        "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/avif" | "application/pdf" | "text/plain"
+    ) || content_type.starts_with("video/")
+        || content_type.starts_with("audio/")
+}
+
+/// `filename*` (RFC 5987) plus an ASCII fallback.
+fn content_disposition(kind: &str, name: &str) -> String {
+    let ascii: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_graphic() && c != '"' && c != '\\' || c == ' ' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let encoded: String = name
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"!#$&+-.^_`|~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    format!("{kind}; filename=\"{ascii}\"; filename*=UTF-8''{encoded}")
+}
+
+async fn attachments_content(ns: Ns, Path(p): Path<Item>, Query(q): Query<ContentQuery>) -> AppResult<Response> {
+    let (m, stream) = attachments::download(&ns.ctx, p.id).await?;
+    let kind = if !q.download && inline_safe(&m.content_type) {
+        "inline"
+    } else {
+        "attachment"
+    };
+    let content_type = if m.content_type == "text/plain" {
+        "text/plain; charset=utf-8".to_string()
+    } else {
+        m.content_type.clone()
+    };
+    Ok((
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CONTENT_LENGTH, m.size.to_string()),
+            (header::CONTENT_DISPOSITION, content_disposition(kind, &m.file_name)),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "sandbox; default-src 'none'; style-src 'unsafe-inline'".into(),
+            ),
+            // files never change (a new upload is a new id)
+            (header::CACHE_CONTROL, "private, max-age=86400, immutable".into()),
+        ],
+        Body::from_stream(stream),
+    )
+        .into_response())
 }
 
 #[derive(Deserialize)]

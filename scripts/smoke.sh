@@ -55,6 +55,38 @@ check "template preview without device" "$(curl -sf -b "$jar" -H 'content-type: 
   -d '{"format":"svg","body":"<svg>{{ device.number }}</svg>"}' "http://$HOST/api/templates/preview" | grep -c "<svg>A")" "1"
 check "counter preview" "$(curl -sf -b "$jar" "http://$HOST/api/counters/1/preview?pattern=X%7Bseq:02%7D" | jq -r .next)" "X04"
 check "type next number" "$(curl -sf -b "$jar" "http://$HOST/api/device-types/1/next-number?customer_id=1" | jq -r .next)" "ACME-$year-002"
+
+# comments (anyone may comment, only the author/admin may change) & attachments (S3, when configured)
+echo -n "smoke-password-2" | $BIN user create viewer --role viewer --password-stdin >/dev/null
+vjar=$(mktemp)
+curl -sf -c "$vjar" -H 'content-type: application/json' \
+  -d '{"username":"viewer","password":"smoke-password-2"}' "http://$HOST/api/auth/login" >/dev/null
+a001=$($BIN device show A001 | jq .id)
+cid=$(curl -sf -b "$vjar" -H 'content-type: application/json' -d '{"body":"**viewer** note"}' \
+  "http://$HOST/api/devices/$a001/comments" | jq .id)
+check "viewer comment author" "$(curl -sf -b "$jar" "http://$HOST/api/comments/$cid" | jq -r .author)" "viewer"
+$BIN comment add A001 "from CLI" >/dev/null
+check "comment list" "$($BIN comment list A001 | jq length)" "2"
+admin_cid=$($BIN comment list A001 | jq '.[1].id')
+check "viewer cannot edit others" "$(curl -s -o /dev/null -w '%{http_code}' -b "$vjar" -X PUT -H 'content-type: application/json' \
+  -d '{"body":"x"}' "http://$HOST/api/comments/$admin_cid")" "403"
+check "mcp add_comment" "$(mcp '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"add_comment","arguments":{"number":"A001","text":"via MCP"}}}' | jq -r .result.structuredContent.body)" "via MCP"
+if [[ -n "${EVIDENCE_S3_BUCKET:-}" ]]; then
+  f=$(mktemp); echo "hello attachment" >"$f"
+  att=$(curl -sf -b "$vjar" -F "file=@$f;filename=note.txt" -F "comment_id=$cid" "http://$HOST/api/devices/$a001/attachments")
+  att_id=$(jq '.[0].id' <<<"$att")
+  check "attachment content" "$(curl -sf -b "$jar" "http://$HOST/api/attachments/$att_id/content")" "hello attachment"
+  check "attachment under comment" "$(curl -sf -b "$jar" "http://$HOST/api/devices/$a001/comments" | jq '.[0].attachments | length')" "1"
+  $BIN attachment upload A001 examples/label-60x30.svg >/dev/null
+  check "device attachments" "$($BIN attachment list A001 | jq length)" "2"
+  check "svg never inline" "$(curl -sf -D - -o /dev/null -b "$jar" "http://$HOST/api/attachments/$((att_id + 1))/content" | grep -ci '^content-disposition: attachment')" "1"
+  check "cli download" "$($BIN attachment download "$att_id")" "hello attachment"
+  check "delete comment drops its files" "$(curl -s -o /dev/null -w '%{http_code}' -b "$vjar" -X DELETE "http://$HOST/api/comments/$cid")" "204"
+  check "attachments after comment delete" "$($BIN attachment list A001 | jq length)" "1"
+else
+  echo "EVIDENCE_S3_BUCKET not set – attachments skipped"
+fi
+
 check "unknown domain" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: nope.example' "http://127.0.0.1:$PORT/api/auth/config")" "404"
 
 echo "smoke test passed"

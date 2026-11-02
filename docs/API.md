@@ -112,7 +112,9 @@ CLI: `evidence token --ns acme create --user jan --name mcp --scope write --days
 (stateless, JSON responses), authenticated with `Authorization: Bearer <token>`.
 Tools: `search_devices`, `get_device`, `device_tree`, `device_history`, `parent_candidates`,
 `create_device`, `update_device` (write), `list_device_types` (with pattern, counter and next number), `preview_number` (by type),
-`list_customers` (simplified, read-only), `list_tags`, `create_tag` (write).
+`list_customers` (simplified, read-only), `list_tags`, `create_tag` (write),
+`list_comments`, `add_comment` (write), `list_attachments` (metadata only – file content is
+not transferred over MCP; download `url` via REST with the same token).
 Devices are addressed by number, types/customers by code, tags by name.
 
 ## Customers (editor write)
@@ -237,11 +239,46 @@ such a type must have a customer.
 - `GET /devices/{id}/audit` → `[AuditEntry]`.
 - `POST /api/labels` `{ device_ids: [..], template_id? }` → `text/html` print sheet.
 
+## Comments & attachments (any user writes)
+
+Any user of the namespace (also `viewer`, but not a `read` token) may comment and upload.
+The author edits/deletes their own comments and files, an admin any (`403` otherwise).
+Attachment bytes are stored in S3 (`EVIDENCE_S3_*`) and always go through the API;
+without a configured bucket the attachment endpoints answer `400`.
+
+`Attachment`:
+```json
+{ "id": 3, "device_id": 10, "comment_id": 7,   // null = attached to the device itself
+  "user_id": 2, "author": "jan", "file_name": "foto.jpg", "content_type": "image/jpeg",
+  "size": 182044, "sha256": "…", "url": "/api/attachments/3/content", "created_at": "..." }
+```
+
+`Comment` (`body` is markdown, `user_id` null for the CLI or a deleted user):
+```json
+{ "id": 7, "device_id": 10, "user_id": 2, "author": "jan", "body": "**Revize** OK",
+  "attachments": [Attachment], "created_at": "...", "updated_at": "..." }
+```
+
+- `GET /devices/{id}/comments` → `[Comment]` (oldest first, each with its attachments).
+- `POST /devices/{id}/comments` `{ body }` → `Comment`.
+- `GET|PUT|DELETE /comments/{id}` (`PUT` `{ body }`) – deleting a comment deletes its attachments.
+- `GET /devices/{id}/attachments` → `[Attachment]` – all files of the device, including those of
+  its comments.
+- `POST /devices/{id}/attachments` `multipart/form-data`: one or more `file` parts, optional
+  `comment_id` (only the comment's author or an admin) → `[Attachment]`. One request may be at
+  most `EVIDENCE_MAX_UPLOAD_MB` (default 50 MiB) → `413`.
+- `GET|DELETE /attachments/{id}` → `Attachment` / `204`.
+- `GET /attachments/{id}/content[?download=1]` → the file. Images (except SVG), PDF, plain text,
+  audio and video are served `inline`, everything else (and with `download=1`) as `attachment`;
+  always with `X-Content-Type-Options: nosniff` and a sandboxing CSP.
+
+Deleting a device deletes its comments and attachments (S3 objects best effort, failures logged).
+
 ## Audit
 
 `AuditEntry`: `{ id, entity, entity_id, action: "create"|"update"|"delete", actor, before, after, at }`
 
-`entity` is one of `device`, `device_type`, `counter`, `customer`, `tag`, `template`,
+`entity` is one of `device`, `comment`, `attachment`, `device_type`, `counter`, `customer`, `tag`, `template`,
 `user`, `idp`,
 `namespace` (settings). `actor` is the username, or `cli:<os user>` for CLI changes.
 

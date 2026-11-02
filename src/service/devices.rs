@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::customers::{self, CustomerRef};
 use super::tags::{self, TagRef};
-use super::{Ctx, audit, device_types};
+use super::{Ctx, attachments, audit, device_types};
 use crate::entity::{counter, device, device_type};
 use crate::error::{AppError, AppResult};
 use crate::{numbering, params};
@@ -491,9 +491,12 @@ pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
         )));
     }
     let snap = snapshot(&txn, &m).await?;
+    let files = attachments::delete_rows(&txn, ctx, attachments::Scope::Device(id)).await?;
+    // comments go with the device (ON DELETE CASCADE)
     device::Entity::delete_by_id(id).exec(&txn).await?;
     audit::record(&txn, ctx, "device", id, "delete", snap, None).await?;
     txn.commit().await?;
+    attachments::purge(ctx, &files).await;
     Ok(())
 }
 

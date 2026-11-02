@@ -263,6 +263,35 @@ export interface Page<T> {
   total: number
 }
 
+export interface Attachment {
+  id: number
+  device_id: number
+  /** null = attached to the device itself. */
+  comment_id: number | null
+  /** null for the CLI or a deleted user. */
+  user_id: number | null
+  author: string
+  file_name: string
+  content_type: string
+  size: number
+  sha256: string
+  /** Download URL (`?download=1` forces saving instead of showing inline). */
+  url: string
+  created_at: string
+}
+
+export interface Comment {
+  id: number
+  device_id: number
+  user_id: number | null
+  author: string
+  /** Markdown. */
+  body: string
+  attachments: Attachment[]
+  created_at: string
+  updated_at: string
+}
+
 export interface AuditEntry {
   id: number
   entity: string
@@ -372,6 +401,7 @@ const DEFAULT_MESSAGES: Record<number, string> = {
   403: 'Nedostatečná oprávnění',
   404: 'Nenalezeno',
   409: 'Konflikt',
+  413: 'Soubory jsou příliš velké',
   422: 'Neplatná data',
   500: 'Chyba serveru',
 }
@@ -401,11 +431,16 @@ function withQuery(path: string, query?: Query): string {
 async function raw(method: string, path: string, body?: unknown): Promise<Response> {
   let res: Response
   try {
+    // FormData sets its own multipart content type (with the boundary)
+    const form = body instanceof FormData
     res = await fetch(path, {
       method,
       credentials: 'include',
-      headers: body !== undefined ? { 'Content-Type': 'application/json', Accept: 'application/json' } : { Accept: 'application/json' },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers:
+        body !== undefined && !form
+          ? { 'Content-Type': 'application/json', Accept: 'application/json' }
+          : { Accept: 'application/json' },
+      body: form ? body : body !== undefined ? JSON.stringify(body) : undefined,
     })
   } catch (e) {
     throw new ApiError(0, 'network', 'Server je nedostupný: ' + (e instanceof Error ? e.message : String(e)))
@@ -429,9 +464,11 @@ async function raw(method: string, path: string, body?: unknown): Promise<Respon
     } catch {
       /* ignore body read errors */
     }
+    // the body limit answers with plain text
+    if (res.status === 413) message = DEFAULT_MESSAGES[413]!
     if (code === 'internal' && res.status !== 500) {
       code = (
-        { 400: 'bad_request', 401: 'unauthorized', 403: 'forbidden', 404: 'not_found', 409: 'conflict', 422: 'validation' } as Record<
+        { 400: 'bad_request', 401: 'unauthorized', 403: 'forbidden', 404: 'not_found', 409: 'conflict', 413: 'bad_request', 422: 'validation' } as Record<
           number,
           ErrorCode
         >
@@ -564,6 +601,24 @@ export const api = {
     graphSvgUrl: (id: number, scope: 'subtree' | 'tree') => withQuery(`${base}/devices/${id}/graph.svg`, { scope }),
     graphMmdUrl: (id: number, scope: 'subtree' | 'tree') => withQuery(`${base}/devices/${id}/graph.mmd`, { scope }),
     audit: (id: number) => get<AuditEntry[]>(`${base}/devices/${id}/audit`),
+    comments: (id: number) => get<Comment[]>(`${base}/devices/${id}/comments`),
+    addComment: (id: number, body: string) => post<Comment>(`${base}/devices/${id}/comments`, { body }),
+    /** All attachments of the device, including those of its comments. */
+    attachments: (id: number) => get<Attachment[]>(`${base}/devices/${id}/attachments`),
+    upload: (id: number, files: File[], commentId?: number | null) => {
+      const fd = new FormData()
+      if (commentId) fd.append('comment_id', String(commentId))
+      for (const f of files) fd.append('file', f, f.name)
+      return json<Attachment[]>('POST', `${base}/devices/${id}/attachments`, fd)
+    },
+  },
+  comments: {
+    update: (id: number, body: string) => put<Comment>(`${base}/comments/${id}`, { body }),
+    /** Deletes the comment together with its attachments. */
+    remove: (id: number) => del(`${base}/comments/${id}`),
+  },
+  attachments: {
+    remove: (id: number) => del(`${base}/attachments/${id}`),
   },
   labels: (deviceIds: number[], templateId?: number | null) =>
     text('POST', `${base}/labels`, { device_ids: deviceIds, template_id: templateId ?? undefined }),

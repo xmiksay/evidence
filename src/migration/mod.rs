@@ -5,7 +5,10 @@ pub struct Migrator;
 #[async_trait::async_trait]
 impl MigratorTrait for Migrator {
     fn migrations() -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(m20261102_000001_init::Migration)]
+        vec![
+            Box::new(m20261102_000001_init::Migration),
+            Box::new(m20261102_000002_comments_attachments::Migration),
+        ]
     }
 }
 
@@ -40,6 +43,38 @@ mod m20261102_000001_init {
                      recovery_codes, user_totp, user_identities, identity_providers, users, \
                      namespaces CASCADE",
                 )
+                .await?;
+            Ok(())
+        }
+    }
+}
+
+mod m20261102_000002_comments_attachments {
+    use sea_orm_migration::prelude::*;
+
+    pub struct Migration;
+
+    impl MigrationName for Migration {
+        fn name(&self) -> &str {
+            "m20261102_000002_comments_attachments"
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl MigrationTrait for Migration {
+        async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+            manager
+                .get_connection()
+                .execute_unprepared(include_str!("m20261102_000002_comments_attachments.sql"))
+                .await?;
+            Ok(())
+        }
+
+        async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+            // objects in S3 are left behind
+            manager
+                .get_connection()
+                .execute_unprepared("DROP TABLE IF EXISTS attachments, comments CASCADE")
                 .await?;
             Ok(())
         }

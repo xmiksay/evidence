@@ -11,6 +11,7 @@ mod numbering;
 mod params;
 mod service;
 mod state;
+mod storage;
 mod web;
 
 use std::collections::HashMap;
@@ -54,12 +55,15 @@ async fn main() -> anyhow::Result<()> {
     let db = Database::connect(opts).await?;
 
     match cli.command {
-        Command::Serve(args) => serve(db, args).await,
-        other => cli::run(db, other).await,
+        Command::Serve(args) => serve(db, args, storage::Storage::from_args(&cli.storage)?).await,
+        other => cli::run(db, storage::Storage::from_args(&cli.storage)?, other).await,
     }
 }
 
-async fn serve(db: DatabaseConnection, args: ServeArgs) -> anyhow::Result<()> {
+async fn serve(db: DatabaseConnection, args: ServeArgs, storage: Option<storage::Storage>) -> anyhow::Result<()> {
+    if storage.is_none() {
+        tracing::warn!("EVIDENCE_S3_BUCKET not set, attachments are disabled");
+    }
     if args.auto_migrate {
         migration::Migrator::up(&db, None).await?;
     }
@@ -73,6 +77,7 @@ async fn serve(db: DatabaseConnection, args: ServeArgs) -> anyhow::Result<()> {
         config: Arc::new(args.clone()),
         http,
         oidc_meta: Arc::new(Mutex::new(HashMap::new())),
+        storage,
     };
 
     // housekeeping: expired sessions and unfinished login flows

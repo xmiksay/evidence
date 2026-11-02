@@ -1,6 +1,8 @@
 pub mod api_token;
+pub mod attachment;
 pub mod audit_log;
 pub mod auth_flow;
+pub mod comment;
 pub mod counter;
 pub mod counter_value;
 pub mod customer;

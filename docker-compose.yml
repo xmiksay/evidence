@@ -1,4 +1,5 @@
-# Development: `docker compose up -d postgres` and run the binary locally, or
+# Development: `docker compose up -d postgres garage && scripts/garage-dev.sh` and run the
+# binary locally (S3 settings from .env.example), or
 # `docker compose up --build` for the whole stack (namespaces are created with the CLI:
 # `docker compose run --rm app ns create acme "ACME" --url http://localhost:8080`).
 services:
@@ -17,16 +18,32 @@ services:
       interval: 2s
       retries: 20
 
+  # S3 storage of attachments; initialise once with scripts/garage-dev.sh
+  garage:
+    image: dxflrs/garage:v2.1.0
+    ports:
+      - "3900:3900"
+    volumes:
+      - ./dev/garage.toml:/etc/garage.toml:ro
+      - garage:/var/lib/garage
+
   app:
     build: .
     profiles: ["app"]
     environment:
       DATABASE_URL: postgres://evidence:evidence@postgres:5432/evidence
+      EVIDENCE_S3_BUCKET: evidence
+      EVIDENCE_S3_ENDPOINT: http://garage:3900
+      EVIDENCE_S3_ACCESS_KEY_ID: GK0123456789abcdef01234567
+      EVIDENCE_S3_SECRET_ACCESS_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
     ports:
       - "8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
+      garage:
+        condition: service_started
 
 volumes:
   pgdata:
+  garage:

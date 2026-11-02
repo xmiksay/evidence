@@ -7,14 +7,18 @@ import {
   type CustomerRef,
   type Tag,
   type ApiError,
+  type Attachment,
   type AuditEntry,
+  type Comment,
   type Device,
   type DeviceRef,
   type DeviceType,
   type ParamValue,
   type Template,
 } from '../api'
+import AttachmentList from '../components/AttachmentList.vue'
 import AuditList from '../components/AuditList.vue'
+import DeviceComments from '../components/DeviceComments.vue'
 import CustomerPicker from '../components/CustomerPicker.vue'
 import TagPicker from '../components/TagPicker.vue'
 import ErrorBox from '../components/ErrorBox.vue'
@@ -35,6 +39,10 @@ const templates = ref<Template[]>([])
 const tags = ref<Tag[]>([])
 const device = ref<Device | null>(null)
 const audit = ref<AuditEntry[]>([])
+const comments = ref<Comment[]>([])
+const attachments = ref<Attachment[]>([])
+const filesErr = ref<ApiError | null>(null)
+const uploading = ref(false)
 
 const typeId = ref<number | null>(null)
 const description = ref('')
@@ -134,6 +142,47 @@ async function loadAudit() {
   }
 }
 
+/** Comments (with their files) and all files of the device. */
+async function loadDiscussion() {
+  if (!id.value) return
+  try {
+    ;[comments.value, attachments.value] = await Promise.all([
+      api.devices.comments(id.value),
+      api.devices.attachments(id.value),
+    ])
+  } catch (e) {
+    filesErr.value = toApiError(e)
+  }
+}
+
+async function uploadFiles(e: Event) {
+  const input = e.target as HTMLInputElement
+  const picked = Array.from(input.files ?? [])
+  if (!picked.length || !id.value) return
+  uploading.value = true
+  filesErr.value = null
+  try {
+    await api.devices.upload(id.value, picked)
+    await loadDiscussion()
+  } catch (x) {
+    filesErr.value = toApiError(x)
+  } finally {
+    uploading.value = false
+    input.value = ''
+  }
+}
+
+async function removeAttachment(a: Attachment) {
+  if (!confirmAction(`Smazat přílohu ${a.file_name}?`)) return
+  filesErr.value = null
+  try {
+    await api.attachments.remove(a.id)
+    await loadDiscussion()
+  } catch (e) {
+    filesErr.value = toApiError(e)
+  }
+}
+
 onMounted(async () => {
   loading.value = true
   try {
@@ -145,6 +194,7 @@ onMounted(async () => {
     if (id.value) {
       fillFromDevice(await api.devices.get(id.value))
       void loadAudit()
+      void loadDiscussion()
     } else {
       const qt = Number(route.query.type_id)
       if (qt && types.value.some((t) => t.id === qt)) typeId.value = qt
@@ -495,6 +545,25 @@ function paramError(key: string): string | undefined {
     </div>
 
     <div v-if="device" class="card">
+      <h2>Komentáře <span class="muted small">({{ comments.length }})</span></h2>
+      <DeviceComments :device-id="device.id" :comments="comments" @changed="loadDiscussion" />
+    </div>
+
+    <div v-if="device" class="card">
+      <div class="row section-head">
+        <h2>Přílohy <span class="muted small">({{ attachments.length }})</span></h2>
+        <span class="spacer" />
+        <label class="btn btn-sm file-btn" :class="{ disabled: uploading }" title="Nahrát soubory k zařízení">
+          {{ uploading ? 'Nahrávám…' : '+ Nahrát' }}
+          <input type="file" multiple :disabled="uploading" @change="uploadFiles" />
+        </label>
+      </div>
+      <ErrorBox :error="filesErr" />
+      <div v-if="!attachments.length" class="muted">Žádné přílohy.</div>
+      <AttachmentList v-else :attachments="attachments" show-origin @remove="removeAttachment" />
+    </div>
+
+    <div v-if="device" class="card">
       <h2>Historie změn</h2>
       <AuditList :entries="audit" />
     </div>
@@ -518,6 +587,20 @@ function paramError(key: string): string | undefined {
 }
 .graph img {
   max-height: 520px;
+}
+.file-btn {
+  position: relative;
+  overflow: hidden;
+}
+.file-btn input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.file-btn.disabled {
+  opacity: 0.6;
+  pointer-events: none;
 }
 .extra {
   display: grid;
