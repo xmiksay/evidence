@@ -1281,7 +1281,7 @@ dependencies = [
 
 [[package]]
 name = "evidence"
-version = "0.1.0"
+version = "2026.11.1"
 dependencies = [
  "anyhow",
  "argon2",
