@@ -300,7 +300,7 @@ async function printLabel() {
   if (!device.value) return
   const w = prepareWindow()
   try {
-    fillWindow(w, await api.labels([device.value.id], effectiveTemplate.value?.id ?? null))
+    fillWindow(w, await api.labels({ device_ids: [device.value.id] }, effectiveTemplate.value?.id ?? null))
   } catch (e) {
     w?.close()
     err.value = toApiError(e)

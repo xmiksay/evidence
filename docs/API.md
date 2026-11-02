@@ -117,6 +117,18 @@ Tools: `search_devices`, `get_device`, `device_tree`, `device_history`, `parent_
 not transferred over MCP; download `url` via REST with the same token).
 Devices are addressed by number, types/customers by code, tags by name.
 
+Connecting a client (the token is a personal access token, `read` is enough for a read-only assistant):
+
+- **claude.ai** (web, desktop and mobile apps): *Settings → Connectors → Add custom connector*,
+  URL `https://<namespace domain>/mcp`, the token as the Bearer token. claude.ai connects from
+  Anthropic's servers, so the domain must be reachable from the internet.
+- **Claude Code**: `claude mcp add --transport http evidence https://<domain>/mcp --header "Authorization: Bearer evd_…"`.
+- **HTTP clients with JSON config** (Cursor, VS Code with `servers` instead of `mcpServers`):
+  `{ "mcpServers": { "evidence": { "type": "http", "url": "https://<domain>/mcp", "headers": { "Authorization": "Bearer evd_…" } } } }`.
+- **stdio-only clients**: bridge with `npx -y mcp-remote https://<domain>/mcp --header "Authorization: Bearer evd_…"`.
+
+The UI shows the same instructions with the domain filled in under *Account → API tokens*.
+
 ## Customers (editor write)
 
 `Customer`:
@@ -237,8 +249,31 @@ such a type must have a customer.
 - `GET /devices/{id}/graph.svg?scope=subtree|tree` → `image/svg+xml`; `graph.mmd` → mermaid source.
   `subtree` = ancestors + descendants, `tree` = whole tree from the root.
 - `GET /devices/{id}/audit` → `[AuditEntry]`.
-- `POST /api/labels` `{ device_ids: [..], template_id? }` → `text/html` print sheet.
+- `POST /api/labels` `{ device_ids: [..] | filter: {..}, template_id? }` → `text/html` print sheet.
 
+### Exports
+
+Downloads carry `Content-Disposition: attachment; filename="<ns>-<what>-<YYYYMMDD-HHMM>.<ext>"`.
+
+- `GET /api/devices/export.csv?<filters of GET /api/devices>&excel=true` → `text/csv`, every
+  matching device (max. 50 000, no paging). Columns `number, type_code, type_name, description,
+  customer_code, customer_name, parent_number, tags, created_at, created_by, updated_at,
+  updated_by` + `param.<key>` for every parameter of the exported types. Default: comma
+  separated UTF-8; `excel=true`: semicolons + UTF-8 BOM (Excel with a Czech locale).
+- `POST /api/labels/zip` `{ device_ids: [..] | filter: {..}, template_id?, dpi?: 203 }` → `application/zip`
+  with `<number>.svg` (or `.html`) per device and, for SVG labels, `png/<number>.png` – black &
+  white, sized to the label at `dpi` (203 = 8 dots/mm of common thermal label printers such as
+  Niimbot, Brother QL, Zebra; 300 for 300 dpi models).
+- `POST /api/labels/pdf` `{ device_ids: [..] | filter: {..}, template_id?, layout?: "sheet" | "labels" }` →
+  `application/pdf`, rendered by an [mdcast](https://github.com/xmiksay/mdcast) server
+  (`EVIDENCE_MDCAST_URL`; `400` when not configured). `sheet` (default) = A4 pages with the
+  labels as boxes with cut lines, `labels` = one label per page, page size = label size (label
+  printers with a driver, print at 100 %). SVG templates only (`422` for HTML ones).
+
+The label endpoints take either `device_ids` or `filter` with the filters of
+`GET /api/devices` (`{ q, type_id, parent_id, customer_id, tag_id, root }`, `{}` = all devices);
+`422` with neither. At most 1000 labels per request (a broader filter is a `422` on `filter`). The label size is the template's `width_mm`/`height_mm`,
+else the size of the rendered SVG.
 ## Comments & attachments (any user writes)
 
 Any user of the namespace (also `viewer`, but not a `read` token) may comment and upload.

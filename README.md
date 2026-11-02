@@ -52,12 +52,37 @@ historie, možní předci, vytvoření a úprava zařízení, typy se schématy,
 čísla, zjednodušený seznam zákazníků (jen čtení), tagy, komentáře (čtení a přidání) a seznam
 příloh (jen metadata, obsah se přes MCP nepřenáší).
 
-Příklad konfigurace klienta (Claude Code):
+Připojení klienta (návod s doplněnou doménou je i v UI v Účet → API tokeny):
 
-```sh
-claude mcp add --transport http evidence https://vyroba.acme.cz/mcp \
-  --header "Authorization: Bearer evd_…"
-```
+- **claude.ai** (web, desktop i mobil): *Settings → Connectors → Add custom connector*, URL
+  `https://vyroba.acme.cz/mcp`, token jako Bearer token. claude.ai se připojuje ze serverů
+  Anthropicu, doména musí být dostupná z internetu.
+- **Claude Code**:
+
+  ```sh
+  claude mcp add --transport http evidence https://vyroba.acme.cz/mcp \
+    --header "Authorization: Bearer evd_…"
+  ```
+- **Ostatní** (Cursor, VS Code, …): HTTP server s hlavičkou `Authorization: Bearer evd_…`, klienti
+  jen se stdio přes `npx -y mcp-remote https://vyroba.acme.cz/mcp --header "Authorization: Bearer evd_…"`.
+
+## Exporty a tisk štítků
+
+V seznamu zařízení:
+
+- **CSV** / **CSV pro Excel** – všechna zařízení podle aktuálního filtru včetně parametrů
+  (`param.<klíč>`); varianta pro Excel má středníky a BOM. CSV se hodí i pro hromadný tisk
+  v aplikaci Niimbot (import z Excelu).
+- Štítky pro vybraná zařízení, nebo – když není nic vybráno – pro všechna podle filtru
+  (max. 1000): **Tisknout štítky** (HTML z prohlížeče), **PDF A4** (štítky jako rámečky
+  s ořezovými čarami), **PDF na štítkovač** (stránka = štítek, pro tiskárny s ovladačem: Niimbot
+  B1/B21/B3S, Brother QL, Zebra, Dymo; tisk v měřítku 100 %) a **ZIP** se štítky jako SVG/HTML
+  a černobílými PNG v 203 dpi (8 bodů/mm) – pro aplikaci Niimbot (vložení obrázku), NiimBlue
+  a další štítkovače bez ovladače.
+
+PDF generuje služba [mdcast](https://github.com/xmiksay/mdcast) (`EVIDENCE_MDCAST_URL`,
+`EVIDENCE_MDCAST_TOKEN`; bez ní je PDF vypnuté). PDF i PNG umí jen SVG šablony; velikost štítku
+je `width_mm`/`height_mm` šablony, jinak velikost SVG.
 
 ## Vývoj
 
@@ -95,6 +120,9 @@ nastaven `EVIDENCE_S3_BUCKET`).
 
 Garage: `garage bucket create evidence`, `garage key create evidence`,
 `garage bucket allow --read --write evidence --key evidence`.
+
+PDF export lokálně: `docker run --rm -p 8081:8080 -e MDCAST_BIND=0.0.0.0:8080 -e MDCAST_TOKEN=dev ghcr.io/xmiksay/mdcast`
+a v `.env` `EVIDENCE_MDCAST_URL=http://localhost:8081`, `EVIDENCE_MDCAST_TOKEN=dev`.
 
 ## Docker
 

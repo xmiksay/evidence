@@ -87,6 +87,11 @@ else
   echo "EVIDENCE_S3_BUCKET not set – attachments skipped"
 fi
 
+check "csv export rows" "$(curl -sf -H "Authorization: Bearer $token" "http://$HOST/api/devices/export.csv?customer_id=1" | wc -l | tr -d ' ')" "5"
+check "csv param column" "$(curl -sf -b "$jar" "http://$HOST/api/devices/export.csv?type_id=2" | head -1 | grep -o 'param.voltage')" "param.voltage"
+check "labels zip" "$(curl -sf -b "$jar" -H 'content-type: application/json' -d '{"device_ids":[2]}' "http://$HOST/api/labels/zip" | head -c 2)" "PK"
+check "labels zip by filter" "$(curl -sf -b "$jar" -H 'content-type: application/json' -d '{"filter":{"type_id":2}}' "http://$HOST/api/labels/zip" | python3 -c 'import sys,io,zipfile; print(sorted(zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())).namelist())[0])')" "A001.svg"
+check "labels need a target" "$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" -H 'content-type: application/json' -d '{}' "http://$HOST/api/labels/zip")" "422"
 check "unknown domain" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: nope.example' "http://127.0.0.1:$PORT/api/auth/config")" "404"
 
 echo "smoke test passed"

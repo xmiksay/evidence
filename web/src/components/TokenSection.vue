@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { account, toApiError, type ApiError, type Token, type TokenScope } from '../api'
 import { confirmAction, fmtDate, fmtDateTime } from '../util'
 import ErrorBox from './ErrorBox.vue'
@@ -18,6 +18,32 @@ const created = ref<{ token: Token; secret: string } | null>(null)
 const copied = ref(false)
 
 const mcpUrl = `${window.location.origin}/mcp`
+/** The new secret when one was just created, else a placeholder. */
+const tokenText = computed(() => created.value?.secret ?? 'evd_…')
+const claudeCodeCmd = computed(
+  () => `claude mcp add --transport http evidence ${mcpUrl} \\\n  --header "Authorization: Bearer ${tokenText.value}"`,
+)
+const jsonConfig = computed(() =>
+  JSON.stringify(
+    { mcpServers: { evidence: { type: 'http', url: mcpUrl, headers: { Authorization: `Bearer ${tokenText.value}` } } } },
+    null,
+    2,
+  ),
+)
+const remoteConfig = computed(() =>
+  JSON.stringify(
+    {
+      mcpServers: {
+        evidence: {
+          command: 'npx',
+          args: ['-y', 'mcp-remote', mcpUrl, '--header', `Authorization: Bearer ${tokenText.value}`],
+        },
+      },
+    },
+    null,
+    2,
+  ),
+)
 
 async function load() {
   try {
@@ -78,6 +104,35 @@ async function revoke(t: Token) {
       <code>{{ mcpUrl }}</code> s hlavičkou <code>Authorization: Bearer &lt;token&gt;</code>.
     </p>
     <ErrorBox :error="err" />
+
+    <details class="mcp-help">
+      <summary>Jak připojit AI asistenta (MCP)</summary>
+      <p class="small">
+        Vytvořte token níže (pro asistenta, který má jen číst, stačí <em>Jen čtení</em>) a zadejte jej
+        v klientovi jako <code>Bearer</code> token. Asistent pak smí totéž co vy, u tokenu pro čtení nic nezmění.
+        <template v-if="created">Ukázky níže už obsahují právě vytvořený token.</template>
+      </p>
+
+      <h4>claude.ai (web, desktop i mobilní aplikace)</h4>
+      <ol class="small">
+        <li><strong>Settings → Connectors → Add custom connector</strong> (v týmovém plánu jej přidává vlastník v nastavení organizace).</li>
+        <li>Název např. <code>Evidence</code>, URL <code>{{ mcpUrl }}</code>.</li>
+        <li>Do autorizace / pokročilého nastavení vložte token <code class="mono">{{ tokenText }}</code> (posílá se jako <code>Authorization: Bearer …</code>).</li>
+        <li>V konverzaci konektor zapněte v nabídce nástrojů.</li>
+      </ol>
+      <p class="hint">claude.ai se připojuje ze serverů Anthropicu – adresa musí být dostupná z internetu (ne <code>localhost</code> ani VPN).</p>
+
+      <h4>Claude Code</h4>
+      <pre class="snippet">{{ claudeCodeCmd }}</pre>
+
+      <h4>Cursor, VS Code a další klienti s podporou HTTP</h4>
+      <pre class="snippet">{{ jsonConfig }}</pre>
+      <p class="hint">VS Code používá klíč <code>servers</code> místo <code>mcpServers</code>.</p>
+
+      <h4>Klienti jen se stdio (např. Claude Desktop přes konfigurační soubor)</h4>
+      <pre class="snippet">{{ remoteConfig }}</pre>
+      <p class="hint">Most <code>mcp-remote</code> vyžaduje Node.js. Token v konfiguraci chraňte jako heslo.</p>
+    </details>
 
     <div v-if="created" class="alert alert-warning secret-box">
       <strong>Nový token „{{ created.token.name }}“ – zkopírujte si jej hned, znovu už zobrazen nebude.</strong>
@@ -181,6 +236,33 @@ async function revoke(t: Token) {
   border-radius: var(--radius);
   border: 1px solid var(--border);
   overflow-wrap: anywhere;
+  user-select: all;
+}
+.mcp-help {
+  margin: 8px 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.mcp-help summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.mcp-help h4 {
+  margin: 12px 0 4px;
+}
+.mcp-help ol {
+  margin: 0;
+  padding-left: 20px;
+}
+.snippet {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px;
+  overflow-x: auto;
+  font-size: 12px;
+  margin: 4px 0;
   user-select: all;
 }
 .token-form {

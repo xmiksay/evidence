@@ -22,6 +22,8 @@ pub struct AppState {
     pub oidc_meta: Arc<Mutex<HashMap<String, (Instant, CoreProviderMetadata)>>>,
     /// Attachment storage, `None` when no bucket is configured.
     pub storage: Option<Storage>,
+    /// Label PDF renderer, `None` when not configured.
+    pub mdcast: Option<Arc<crate::export::Mdcast>>,
 }
 
 impl AppState {

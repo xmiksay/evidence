@@ -1,5 +1,5 @@
 use axum::body::Body;
-use axum::extract::{DefaultBodyLimit, Multipart, Path, Query};
+use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -9,11 +9,11 @@ use serde_json::{Value, json};
 
 use super::{Ns, document};
 use crate::error::{AppError, AppResult};
-use crate::labels;
 use crate::service::{
     attachments, audit, comments, counters, customers, device_types, devices, idps, namespaces, tags, templates, users,
 };
 use crate::state::AppState;
+use crate::{export, labels};
 
 pub fn router(state: &AppState) -> Router<AppState> {
     // one upload request (all its files) plus some room for the multipart framing
@@ -45,6 +45,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
         )
         .route("/device-types/{id}/next-number", get(types_next_number))
         .route("/devices", get(devices_list).post(devices_create))
+        .route("/devices/export.csv", get(devices_export_csv))
         .route("/devices/parent-candidates", get(devices_parent_candidates))
         .route(
             "/devices/{id}",
@@ -68,6 +69,8 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/attachments/{id}", get(attachments_get).delete(attachments_delete))
         .route("/attachments/{id}/content", get(attachments_content))
         .route("/labels", post(labels_sheet))
+        .route("/labels/zip", post(labels_zip))
+        .route("/labels/pdf", post(labels_pdf))
         .route("/audit", get(audit_list))
         .route("/settings", get(settings_get).put(settings_update))
         .route("/users", get(users_list).post(users_create))
@@ -479,15 +482,132 @@ async fn attachments_content(ns: Ns, Path(p): Path<Item>, Query(q): Query<Conten
         .into_response())
 }
 
+/// Which devices get labels: `device_ids`, or every device matching `filter` (the filters
+/// of the device list, `{}` = all).
 #[derive(Deserialize)]
-struct SheetInput {
-    device_ids: Vec<i64>,
+struct LabelTarget {
+    device_ids: Option<Vec<i64>>,
+    filter: Option<devices::ListQuery>,
     template_id: Option<i64>,
 }
 
-async fn labels_sheet(ns: Ns, Json(i): Json<SheetInput>) -> AppResult<Response> {
-    let html = templates::sheet(&ns.ctx, &i.device_ids, i.template_id).await?;
+impl LabelTarget {
+    async fn ids(&self, ns: &Ns) -> AppResult<Vec<i64>> {
+        match (&self.device_ids, &self.filter) {
+            (Some(ids), _) => Ok(ids.clone()),
+            (None, Some(f)) => {
+                let max = templates::MAX_LABELS as u64;
+                let found = devices::list_all(&ns.ctx, f, max + 1).await?;
+                if found.len() as u64 > max {
+                    return Err(AppError::field(
+                        "filter",
+                        format!("filtru odpovídá víc než {max} zařízení, zužte jej"),
+                    ));
+                }
+                Ok(found.into_iter().map(|d| d.id).collect())
+            }
+            (None, None) => Err(AppError::field("device_ids", "zadejte device_ids nebo filter")),
+        }
+    }
+
+    async fn render(&self, ns: &Ns) -> AppResult<Vec<(String, labels::Rendered)>> {
+        templates::render_many(&ns.ctx, &self.ids(ns).await?, self.template_id).await
+    }
+}
+
+async fn labels_sheet(ns: Ns, Json(i): Json<LabelTarget>) -> AppResult<Response> {
+    let html = templates::sheet(&ns.ctx, &i.ids(&ns).await?, i.template_id).await?;
     Ok(document("text/html; charset=utf-8", html))
+}
+
+/// Binary download with a file name.
+fn download(content_type: &'static str, filename: &str, body: Vec<u8>) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, content_type.to_string()),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{filename}\""),
+            ),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+/// `<namespace>-<what>-<YYYYMMDD-HHMM>.<ext>`
+fn export_name(ns: &Ns, what: &str, ext: &str) -> String {
+    format!(
+        "{}-{what}-{}.{ext}",
+        ns.ctx.ns.slug,
+        chrono::Local::now().format("%Y%m%d-%H%M")
+    )
+}
+
+/// Output options of the CSV export; filters are the ones of the device list (a separate
+/// extractor, `serde(flatten)` would break numbers in query strings).
+#[derive(Deserialize)]
+struct CsvQuery {
+    #[serde(default)]
+    excel: bool,
+}
+
+async fn devices_export_csv(
+    ns: Ns,
+    Query(filter): Query<devices::ListQuery>,
+    Query(q): Query<CsvQuery>,
+) -> AppResult<Response> {
+    let items = devices::list_all(&ns.ctx, &filter, export::MAX_CSV_ROWS).await?;
+    let types: Vec<_> = device_types::list(&ns.ctx)
+        .await?
+        .into_iter()
+        .map(|t| (t.id, t.params))
+        .collect();
+    let csv = export::devices_csv(&items, &types, q.excel)?;
+    Ok(download(
+        "text/csv; charset=utf-8",
+        &export_name(&ns, "zarizeni", "csv"),
+        csv,
+    ))
+}
+
+#[derive(Deserialize)]
+struct ZipInput {
+    #[serde(flatten)]
+    target: LabelTarget,
+    dpi: Option<u32>,
+}
+
+async fn labels_zip(ns: Ns, Json(i): Json<ZipInput>) -> AppResult<Response> {
+    let dpi = i.dpi.unwrap_or(export::DEFAULT_DPI);
+    if !(72..=1200).contains(&dpi) {
+        return Err(AppError::field("dpi", "72–1200"));
+    }
+    let items = i.target.render(&ns).await?;
+    let zip = tokio::task::spawn_blocking(move || export::labels_zip(&items, dpi))
+        .await
+        .map_err(|e| AppError::Internal(e.into()))??;
+    Ok(download("application/zip", &export_name(&ns, "stitky", "zip"), zip))
+}
+
+#[derive(Deserialize)]
+struct PdfInput {
+    #[serde(flatten)]
+    target: LabelTarget,
+    #[serde(default)]
+    layout: export::PdfLayout,
+}
+
+async fn labels_pdf(State(state): State<AppState>, ns: Ns, Json(i): Json<PdfInput>) -> AppResult<Response> {
+    let Some(mdcast) = state.mdcast.clone() else {
+        return Err(AppError::BadRequest(
+            "export do PDF není nakonfigurován (EVIDENCE_MDCAST_URL)".into(),
+        ));
+    };
+    let items = i.target.render(&ns).await?;
+    let pdf = mdcast.labels_pdf(&items, i.layout).await?;
+    Ok(download("application/pdf", &export_name(&ns, "stitky", "pdf"), pdf))
 }
 
 // --- audit & administration -------------------------------------------------

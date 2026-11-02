@@ -26,7 +26,7 @@ RUN touch src/main.rs && cargo build --release --locked
 
 # --- runtime ------------------------------------------------------------------
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 evidence
 COPY --from=build /src/target/release/evidence /usr/local/bin/evidence
