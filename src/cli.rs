@@ -18,7 +18,7 @@ use crate::service::{
 #[derive(Parser)]
 #[command(
     name = "evidence",
-    version,
+    version = crate::VERSION,
     about = "Evidence výroby – číselné řady, zařízení, typy, štítky"
 )]
 pub struct Cli {

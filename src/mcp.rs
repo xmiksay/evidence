@@ -96,7 +96,7 @@ async fn dispatch(ns: &Ns, msg: Value) -> Option<Value> {
             Ok(json!({
                 "protocolVersion": version,
                 "capabilities": { "tools": { "listChanged": false } },
-                "serverInfo": { "name": "evidence", "title": "Evidence výroby", "version": env!("CARGO_PKG_VERSION") },
+                "serverInfo": { "name": "evidence", "title": "Evidence výroby", "version": crate::VERSION },
                 "instructions": INSTRUCTIONS,
             }))
         }

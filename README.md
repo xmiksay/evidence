@@ -88,10 +88,17 @@ Za reverzní proxy nastavte `EVIDENCE_TRUST_FORWARDED_HOST=true`, pokud proxy ne
 ## CI/CD (GitHub Actions)
 
 - `ci.yml` (push na `master`, PR): build a typová kontrola UI → `cargo fmt --check`, clippy
-  s `-D warnings`, testy, smoke test proti PostgreSQL → Docker image; na `master` se publikuje do
-  `ghcr.io/<owner>/<repo>` s tagy `master` a `sha-…`.
-- `release.yml` (tag `v*`): multiplatformní image (`amd64`, `arm64`) s tagy `X.Y.Z`, `X.Y`,
-  `latest` a GitHub release s poznámkami.
+  s `-D warnings`, testy, smoke test proti PostgreSQL → Docker image.
+- **Push do `master`** publikuje `ghcr.io/xmiksay/evidence:master-YYYYMMDD-HHMMSS-<sha>`
+  (čas commitu v UTC, řaditelné abecedně – pro Argo CD Image Updater strategii `alphabetical`
+  s `allow-tags: regexp:^master-[0-9]{8}-[0-9]{6}-[0-9a-f]{7}$`) a pohyblivý tag `master`.
+- **Git tag** ve tvaru `YYYY.M.N` (např. `2026.11.1`; validní semver → strategie `semver`)
+  publikuje přes `release.yml` image `:2026.11.1` a `:latest`. Samotný release (nasazení)
+  se řeší v jiném repozitáři.
+
+Verze je zapečená v binárce (`evidence --version`, log při startu, MCP) i v OCI labelech image
+(`org.opencontainers.image.version|revision|created`). Pro Kubernetes: `/healthz` (liveness),
+`/readyz` (ověří databázi), korektní ukončení na SIGTERM.
 
 ## CLI
 
