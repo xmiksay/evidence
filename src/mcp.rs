@@ -263,6 +263,7 @@ fn tool_list() -> Vec<Value> {
             false,
             json!({
                 "number": s("číslo zařízení"),
+                "new_number": s("nové číslo zařízení (přepíše přidělené číslo, musí být jedinečné)"),
                 "parent": nullable("číslo nového předka"),
                 "customer": nullable("kód zákazníka"),
                 "tags": { "type": "array", "items": { "type": "string" } },
@@ -378,6 +379,7 @@ struct CreateArgs {
 #[serde(deny_unknown_fields)]
 struct UpdateArgs {
     number: String,
+    new_number: Option<String>,
     #[serde(default, deserialize_with = "present")]
     parent: Option<Option<String>>,
     #[serde(default, deserialize_with = "present")]
@@ -553,6 +555,7 @@ async fn call(ns: &Ns, name: &str, a: Value) -> AppResult<Value> {
                 }
             }
             let input = devices::UpdateInput {
+                number: a.new_number,
                 parent_id: match a.parent {
                     None => d.parent_id,
                     Some(None) => None,

@@ -76,6 +76,9 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Resul
 
 #[derive(Deserialize)]
 pub struct UpdateInput {
+    /// Missing = keep the current number; otherwise overrides it (must stay unique).
+    #[serde(default)]
+    pub number: Option<String>,
     pub parent_id: Option<Uuid>,
     pub customer_id: Option<Uuid>,
     /// Missing = keep the current tags.
@@ -475,15 +478,37 @@ pub async fn update(ctx: &Ctx, id: Uuid, input: UpdateInput) -> AppResult<Device
             ));
         }
     }
+    let number = match input.number.as_deref().map(str::trim) {
+        None => before.number.clone(),
+        Some("") => return Err(AppError::field("number", "číslo nesmí být prázdné")),
+        Some(n) if n == before.number => before.number.clone(),
+        Some(n) => {
+            let taken = device::Entity::find()
+                .filter(device::Column::NamespaceId.eq(ctx.ns_id()))
+                .filter(device::Column::Number.eq(n))
+                .count(&txn)
+                .await?;
+            if taken > 0 {
+                return Err(AppError::field("number", format!("číslo {n} již má jiné zařízení")));
+            }
+            n.to_string()
+        }
+    };
     let before_snap = snapshot(&txn, &before).await?;
     let mut am: device::ActiveModel = before.clone().into();
+    am.number = Set(number.clone());
     am.parent_id = Set(input.parent_id);
     am.customer_id = Set(input.customer_id);
     am.description = Set(input.description.trim().to_string());
     am.params = Set(values);
     am.updated_at = Set(chrono::Utc::now().into());
     am.updated_by = Set(ctx.actor.clone());
-    let m = am.update(&txn).await?;
+    let m = am.update(&txn).await.map_err(|e| match e.sql_err() {
+        Some(sea_orm::SqlErr::UniqueConstraintViolation(_)) => {
+            AppError::field("number", format!("číslo {number} již má jiné zařízení"))
+        }
+        _ => e.into(),
+    })?;
     if let Some(t) = &input.tag_ids {
         tags::set_for_device(&txn, ctx, id, t).await?;
     }

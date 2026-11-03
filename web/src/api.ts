@@ -130,6 +130,14 @@ export interface Counter {
   created_at: string
 }
 
+export interface CounterValueWrite {
+  /** Required for yearly counters, otherwise ignored. */
+  year: number
+  /** Required for per-customer counters, otherwise ignored. */
+  customer_id: Id | null
+  value: number
+}
+
 export interface CounterWrite {
   name: string
   reset_yearly: boolean
@@ -243,6 +251,8 @@ export interface DeviceCreate {
 }
 
 export interface DeviceUpdate {
+  /** Omitted = keep; otherwise overrides the number (must stay unique). */
+  number?: string
   parent_id: Id | null
   customer_id: Id | null
   /** Omitted = keep. */
@@ -596,6 +606,8 @@ export const api = {
     create: (b: CounterWrite) => post<Counter>(`${base}/counters`, b),
     update: (id: Id, b: CounterWrite) => put<Counter>(`${base}/counters/${id}`, b),
     remove: (id: Id) => del(`${base}/counters/${id}`),
+    /** Sets the last issued number of one period; 0 restarts it from 1. */
+    setValue: (id: Id, b: CounterValueWrite) => put<Counter>(`${base}/counters/${id}/value`, b),
     /** Next number of `pattern` on the counter (nothing is consumed). */
     preview: (id: Id, pattern: string, customerId?: Id | null) =>
       get<{ next: string }>(withQuery(`${base}/counters/${id}/preview`, { pattern, customer_id: customerId })),

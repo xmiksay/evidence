@@ -325,6 +325,18 @@ pub enum CounterCmd {
         #[arg(long)]
         per_customer: bool,
     },
+    /// Set the last issued number of a counter period (0 = restart from 1)
+    SetValue {
+        /// Counter name
+        name: String,
+        value: i64,
+        /// Year (yearly counters)
+        #[arg(long)]
+        year: Option<i32>,
+        /// Customer code (per-customer counters)
+        #[arg(long)]
+        customer: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -432,6 +444,9 @@ pub enum DeviceCmd {
     },
     Update {
         number: String,
+        /// Override the device number (must stay unique)
+        #[arg(long)]
+        new_number: Option<String>,
         /// Parent device number ("" = no parent)
         #[arg(long)]
         parent: Option<String>,
@@ -1005,6 +1020,34 @@ async fn run_inner(db: DatabaseConnection, storage: Option<Storage>, command: Co
                     )
                     .await?,
                 ),
+                CounterCmd::SetValue {
+                    name,
+                    value,
+                    year,
+                    customer,
+                } => {
+                    let c = counters::list(&ctx)
+                        .await?
+                        .into_iter()
+                        .find(|c| c.name == name)
+                        .ok_or_else(|| anyhow::anyhow!("counter {name} not found"))?;
+                    let customer_id = match customer {
+                        Some(code) => Some(customers::find_by_code(&ctx, &code).await?.id),
+                        None => None,
+                    };
+                    print(
+                        &counters::set_value(
+                            &ctx,
+                            c.id,
+                            counters::CounterValueInput {
+                                year: year.unwrap_or(0),
+                                customer_id,
+                                value,
+                            },
+                        )
+                        .await?,
+                    )
+                }
             }
         }
         Command::Type(Scoped { ns, cmd }) => {
@@ -1238,6 +1281,7 @@ async fn device_cmd(ctx: &Ctx, cmd: DeviceCmd) -> AppResult<()> {
         }
         DeviceCmd::Update {
             number,
+            new_number,
             parent,
             customer,
             tags: add,
@@ -1276,6 +1320,7 @@ async fn device_cmd(ctx: &Ctx, cmd: DeviceCmd) -> AppResult<()> {
                     ctx,
                     d.id,
                     devices::UpdateInput {
+                        number: new_number,
                         parent_id,
                         customer_id,
                         tag_ids,

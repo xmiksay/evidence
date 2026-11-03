@@ -47,6 +47,7 @@ const uploading = ref(false)
 
 const typeId = ref<Id | null>(null)
 const description = ref('')
+const number = ref('')
 const params = ref<Record<string, ParamValue>>({})
 const parent = ref<DeviceRef | null>(null)
 const customer = ref<CustomerRef | null>(null)
@@ -124,6 +125,7 @@ function initParams(t: DeviceType, existing: Record<string, ParamValue> = {}) {
 
 function fillFromDevice(d: Device) {
   device.value = d
+  number.value = d.number
   typeId.value = d.device_type.id
   description.value = d.description
   parent.value = d.parent
@@ -267,6 +269,7 @@ async function save() {
       void router.replace({ name: 'device', params: { id: d.id } })
     } else {
       const d = await api.devices.update(id.value!, {
+        number: number.value.trim(),
         parent_id: parent.value?.id ?? null,
         customer_id: customer.value?.id ?? null,
         tag_ids: tagIds.value,
@@ -371,8 +374,22 @@ function paramError(key: string): string | undefined {
           </div>
 
           <div v-if="device" class="field">
-            <span class="label">Číslo</span>
-            <div class="mono">{{ device.number }}</div>
+            <label for="number">Číslo<span v-if="!readonly" class="req">*</span></label>
+            <input
+              v-if="!readonly"
+              id="number"
+              v-model="number"
+              type="text"
+              class="mono"
+              required
+              :aria-invalid="err?.fields.number ? 'true' : undefined"
+              title="Číslo přidělené z počítadla; lze ho ručně přepsat, musí ale zůstat jedinečné. Počítadlo se tím nemění."
+            />
+            <div v-else class="mono">{{ device.number }}</div>
+            <span v-if="!readonly && number.trim() !== device.number" class="hint">
+              Číslo se změní z <span class="mono">{{ device.number }}</span>; počítadlo zůstane beze změny.
+            </span>
+            <FieldError :error="err" field="number" />
           </div>
           <div v-else class="field">
             <span class="label">Číslo</span>

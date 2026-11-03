@@ -32,6 +32,16 @@ check "customer inherited" "$($BIN device show A001 | jq -r .customer.code)" "AC
 $BIN device create --type SEN --parent "ACME-$year-001" >/dev/null 2>&1 && fail "parent type rule not enforced"
 $BIN device label A001 | grep -q "<svg" || fail "label not rendered"
 $BIN device graph A001 --svg | grep -q "<svg" || fail "graph not rendered"
+$BIN counter set-value global 41 >/dev/null
+check "counter override" "$($BIN type next PLC)" "A042"
+$BIN counter set-value global 0 >/dev/null
+check "counter reset" "$($BIN type next PLC)" "A001"
+$BIN counter set-value global 2 >/dev/null
+$BIN counter set-value ZAK 0 --year "$year" --customer ACME >/dev/null
+check "per-customer reset" "$($BIN type next ZAK --customer ACME)" "ACME-$year-001"
+$BIN counter set-value ZAK 1 --year "$year" --customer ACME >/dev/null
+check "number override" "$($BIN device update B002 --new-number B002x | jq -r .number)" "B002x"
+$BIN device update B002x --new-number A001 >/dev/null 2>&1 && fail "duplicate number accepted"
 check "type keeps counter" "$($BIN type put --code SEN --name Senzor --pattern "B{seq:03}" --parents PLC | jq -r .counter.name)" "global"
 
 $BIN serve --bind "127.0.0.1:$PORT" >/tmp/evidence-smoke.log 2>&1 &

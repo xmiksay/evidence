@@ -2,7 +2,7 @@ use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -30,6 +30,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
             get(counters_get).put(counters_update).delete(counters_delete),
         )
         .route("/counters/{id}/preview", get(counters_preview))
+        .route("/counters/{id}/value", put(counters_set_value))
         .route("/customers", get(customers_list).post(customers_create))
         .route(
             "/customers/{id}",
@@ -120,6 +121,15 @@ async fn counters_delete(ns: Ns, Path(p): Path<Item>) -> AppResult<StatusCode> {
     ns.admin()?;
     counters::delete(&ns.ctx, p.id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn counters_set_value(
+    ns: Ns,
+    Path(p): Path<Item>,
+    Json(i): Json<counters::CounterValueInput>,
+) -> AppResult<Json<counters::CounterDto>> {
+    ns.admin()?;
+    Ok(Json(counters::set_value(&ns.ctx, p.id, i).await?))
 }
 
 #[derive(Deserialize)]

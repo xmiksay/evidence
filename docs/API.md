@@ -112,7 +112,7 @@ CLI: `evidence token --ns acme create --user jan --name mcp --scope write --days
 `POST /mcp` – [Model Context Protocol](https://modelcontextprotocol.io) over Streamable HTTP
 (stateless, JSON responses), authenticated with `Authorization: Bearer <token>`.
 Tools: `search_devices`, `get_device`, `device_tree`, `device_history`, `parent_candidates`,
-`create_device`, `update_device` (write), `list_device_types` (with pattern, counter and next number), `preview_number` (by type),
+`create_device`, `update_device` (write, `new_number` overrides the number), `list_device_types` (with pattern, counter and next number), `preview_number` (by type),
 `list_customers` (simplified, read-only), `list_tags`, `create_tag` (write),
 `list_comments`, `add_comment` (write), `list_attachments` (metadata only – file content is
 not transferred over MCP; download `url` via REST with the same token).
@@ -169,6 +169,11 @@ is `null` when that reset is off; `value` is the last issued number.
 - `GET /api/counters`, `POST` `{ name, reset_yearly, reset_per_customer }`,
   `GET|PUT|DELETE /counters/{id}`. Delete fails with `409` while a device type uses it; `PUT`
   fails with `422` when a pattern of a type on the counter lacks the year / `{CUST}` it needs.
+- `PUT /counters/{id}/value` `{ year, customer_id, value }` → `Counter` – overrides the last issued
+  number of one period; `value: 0` resets it (the next device gets `{seq}` 1). `year` is required
+  for a yearly counter, `customer_id` for a per-customer one; both are ignored otherwise. `422` on
+  `year` / `customer_id` / `value` (negative). A lower value may lead to `409` on the next device
+  create when that number already exists.
 - `GET /counters/{id}/preview?pattern=&customer_id=` → `{ next: "ACME-2026-004" }` – the next
   number of an (unsaved) pattern on the counter; nothing is consumed.
 
@@ -240,8 +245,9 @@ such a type must have a customer.
   `customer_id` **omitted** = take the parent's customer, `null` = no customer. Required when the
   type `requires_customer`.
 - `GET /devices/{id}` → `Device` with `ancestors` and `children`.
-- `PUT /devices/{id}` `{ parent_id, customer_id, tag_ids?, description, params }` → `Device`
-  (`tag_ids` omitted = keep). The customer cannot change when the type `requires_customer`
+- `PUT /devices/{id}` `{ number?, parent_id, customer_id, tag_ids?, description, params }` → `Device`
+  (`tag_ids` / `number` omitted = keep). `number` overrides the allocated number (the counter is
+  not touched) → `422` on `number` when empty or taken by another device. The customer cannot change when the type `requires_customer`
   (it is part of the number) → `422` on `customer_id`.
 - `DELETE /devices/{id}` → `204` (`409` if it has children).
 - `GET /devices/parent-candidates?type_id=&device_id=&q=` → `[DeviceRef]` — devices allowed as
