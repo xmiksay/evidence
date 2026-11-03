@@ -73,14 +73,22 @@ An audit entry `namespace` / `backup` records who exported it.
 Restore **replaces** the target namespace's data with the backup and keeps the original UUIDs.
 Users, IdPs, settings, sessions, tokens and the audit log are not touched.
 
+With **new ids** (`--new-ids`, `new_ids=true`, *Přidělit nová ID*) every row gets a fresh UUIDv7
+and all references between the rows are rewritten. This is how a namespace is copied on the
+same instance (e.g. a test copy next to production). User ids are not remapped, comment and
+attachment authors are linked as described above.
+
+0. **Id collision**: without new ids, the backup's ids must not belong to another namespace of
+   this instance. Otherwise the restore fails right away with `409 conflict` (a dry run too) and
+   the error suggests restoring with new ids.
+
 1. Checks (the report of a dry run):
    - format, version and SHA-256 of every data file and attachment file
    - references between the rows of the backup, and no cycles in the device hierarchy
-   - **no id of the backup belongs to another namespace**. Restoring into a second namespace on
-     the instance the backup came from is not supported (ids are kept, not remapped).
    - S3 is configured when the backup has attachments
 2. Attachment files are uploaded under the target namespace's prefix **before** the database
-   transaction. They are deleted again when anything fails.
+   transaction. They are deleted again when anything fails. The archive's `files/` stay named by
+   the original ids.
 3. One transaction deletes the namespace's data and inserts the backup's rows (devices parents
    first), then records an audit entry `namespace` / `restore` with the source manifest.
 4. After the commit, the replaced attachment objects are deleted from S3.
@@ -89,15 +97,16 @@ Users, IdPs, settings, sessions, tokens and the audit log are not touched.
 
 - CLI:
   - `evidence ns export <slug> -o backup.zip [--with-audit]`
-  - `evidence ns import <slug> backup.zip [--dry-run] [--yes]`. Without `--yes` it only checks
+  - `evidence ns import <slug> backup.zip [--dry-run] [--yes] [--new-ids]`. Without `--yes` it only checks
     and prints the report. Create the target namespace first with `evidence ns create`.
 - REST (admin, **browser session only**, personal access tokens get `403`):
   - `GET /api/admin/backup?with_audit=true` → `application/zip`
-  - `POST /api/admin/restore?dry_run=false`, multipart `file` → `RestoreReport` (without
+  - `POST /api/admin/restore?dry_run=false[&new_ids=true]`, multipart `file` → `RestoreReport` (without
     `dry_run=false` it only checks)
     (size limit `EVIDENCE_MAX_RESTORE_MB`, default 2048; larger backups go through the CLI)
-- UI: Admin → **Záloha**. Download, then restore: check the backup first, confirm, then restore.
+- UI: Admin → **Záloha**. Download, then restore: check the backup first, confirm, then restore. A collision
+suggests ticking *Přidělit nová ID*.
 
 `RestoreReport`: `{ dry_run, source: Manifest, restore: {table: rows}, replace: {table: rows},
-problems: [string], warnings: [string], restored }`. Problems block the restore. `restored` is
+new_ids, problems: [string], warnings: [string], restored }`. Problems block the restore. `restored` is
 `true` once the data was replaced.

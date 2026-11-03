@@ -107,7 +107,13 @@ $BIN ns export smoke -o "$bdir/b.zip" >"$bdir/b.json"
 check "round trip" "$(jq -c '.checksums | with_entries(select(.key | startswith("data/")))' "$bdir/b.json")" \
   "$(jq -c '.checksums | with_entries(select(.key | startswith("data/")))' "$bdir/a.json")"
 $BIN ns create smoke2 "Smoke 2" --url "http://smoke2.localhost" >/dev/null
-$BIN ns import smoke2 "$bdir/a.zip" --yes >/dev/null 2>&1 && fail "restore over ids of another namespace accepted"
+$BIN ns import smoke2 "$bdir/a.zip" >/dev/null 2>&1 && fail "dry run over ids of another namespace accepted"
+check "copy with new ids" "$($BIN ns import smoke2 "$bdir/a.zip" --yes --new-ids | jq -c '[.restored, .new_ids]')" "[true,true]"
+check "copy has the devices" "$($BIN device --ns smoke2 list 2>/dev/null | awk '{print $1}' | sort | xargs)" \
+  "$($BIN device list 2>/dev/null | awk '{print $1}' | sort | xargs)"
+[[ "$($BIN device --ns smoke2 show A001 | jq -r .id)" != "$($BIN device show A001 | jq -r .id)" ]] || fail "copy kept the ids"
+check "copy keeps the source" "$($BIN ns export smoke -o "$bdir/c.zip" | jq -c '.checksums | with_entries(select(.key | startswith("data/")))')" \
+  "$(jq -c '.checksums | with_entries(select(.key | startswith("data/")))' "$bdir/b.json")"
 check "backup via session" "$(curl -sf -b "$jar" "http://$HOST/api/admin/backup" | head -c 2)" "PK"
 check "backup not via token" "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "http://$HOST/api/admin/backup")" "403"
 check "restore dry run" "$(curl -sf -b "$jar" -F "file=@$bdir/a.zip" "http://$HOST/api/admin/restore" | jq -c '[.restored, .problems]')" "[false,[]]"

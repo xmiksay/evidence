@@ -88,7 +88,8 @@ je `width_mm`/`height_mm` šablony, jinak velikost SVG.
 
 Admin → **Záloha** (nebo `evidence ns export|import`) stáhne zip se všemi daty organizace
 včetně souborů příloh a obnoví ho – obnova **nahradí** data organizace obsahem zálohy (stejná
-ID), uživatelé, nastavení a audit zůstanou. Formát a pravidla: [docs/BACKUP.md](docs/BACKUP.md).
+ID), uživatelé, nastavení a audit zůstanou. Kopii organizace na stejném serveru vytvoříte obnovou
+s volbou *Přidělit nová ID* (`--new-ids`). Formát a pravidla: [docs/BACKUP.md](docs/BACKUP.md).
 
 ## Vývoj
 
@@ -169,7 +170,7 @@ Namespace se zadává `--ns <slug>` nebo `EVIDENCE_NS`. Výstupy jsou JSON.
 evidence ns create acme "ACME s.r.o." --url https://vyroba.acme.cz
 evidence ns set acme --local-require-mfa true
 evidence ns export acme -o acme.zip [--with-audit]           # záloha dat a příloh
-evidence ns import acme acme.zip [--yes]                     # bez --yes jen kontrola
+evidence ns import acme acme.zip [--yes] [--new-ids]         # bez --yes jen kontrola
 evidence idp --ns acme add --slug google --name Google --issuer https://accounts.google.com \
     --client-id … --client-secret … --auto-provision --default-role viewer
 evidence user --ns acme link-idp jan google <sub>

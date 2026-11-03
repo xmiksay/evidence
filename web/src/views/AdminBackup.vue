@@ -28,6 +28,9 @@ const report = ref<RestoreReport | null>(null)
 const err = ref<ApiError | null>(null)
 const busy = ref(false)
 const understood = ref(false)
+const newIds = ref(false)
+/** The backup's ids belong to another namespace here: it can only go in with new ids. */
+const idConflict = computed(() => err.value?.code === 'conflict' && !newIds.value)
 
 const rows = computed(() =>
   Object.keys(TABLES).map((t) => ({
@@ -41,11 +44,15 @@ const canRestore = computed(
   () => !!report.value && !report.value.restored && report.value.problems.length === 0 && understood.value,
 )
 
-function onFile(e: Event) {
-  file.value = (e.target as HTMLInputElement).files?.[0] ?? null
+function reset() {
   report.value = null
   err.value = null
   understood.value = false
+}
+
+function onFile(e: Event) {
+  file.value = (e.target as HTMLInputElement).files?.[0] ?? null
+  reset()
 }
 
 async function run(dryRun: boolean) {
@@ -53,7 +60,7 @@ async function run(dryRun: boolean) {
   busy.value = true
   err.value = null
   try {
-    report.value = await api.backup.restore(file.value, dryRun)
+    report.value = await api.backup.restore(file.value, dryRun, newIds.value)
   } catch (e) {
     err.value = toApiError(e)
   } finally {
@@ -92,12 +99,24 @@ async function restore() {
     <div class="alert alert-warning">
       Obnova <strong>nahradí všechna data</strong> této organizace obsahem zálohy (se stejnými ID).
       Uživatelé, nastavení a audit log zůstanou beze změny. Větší zálohy obnovíte přes CLI:
-      <code>evidence ns import {{ ns || '&lt;slug&gt;' }} zaloha.zip --yes</code>
+      <code>evidence ns import {{ ns || '&lt;slug&gt;' }} zaloha.zip --yes</code> (s novými ID navíc
+      <code>--new-ids</code>)
     </div>
     <ErrorBox :error="err" />
     <div class="field">
       <label for="b-file">Soubor zálohy (.zip)</label>
       <input id="b-file" type="file" accept=".zip,application/zip" :disabled="busy" @change="onFile" />
+    </div>
+    <label
+      class="check"
+      title="Každý záznam dostane nové ID. Nutné pro obnovu vedle původní organizace na stejném serveru (kopie)."
+    >
+      <input v-model="newIds" type="checkbox" :disabled="busy" @change="reset" />
+      Přidělit nová ID
+    </label>
+    <div v-if="idConflict" class="alert alert-warning">
+      Záloha pochází z jiné organizace na tomto serveru. Pro vytvoření kopie zaškrtněte <em>Přidělit nová ID</em>
+      a zkontrolujte zálohu znovu.
     </div>
     <div class="form-actions">
       <button class="btn" :disabled="!file || busy" @click="run(true)">Zkontrolovat zálohu</button>
@@ -108,7 +127,7 @@ async function restore() {
       <p class="small">
         Záloha organizace <strong>{{ report.source.namespace.name }}</strong> (<code>{{ report.source.namespace.slug }}</code>),
         vytvořena {{ fmtDateTime(report.source.created_at) }} ({{ report.source.created_by }}), verze aplikace
-        {{ report.source.app_version }}.
+        {{ report.source.app_version }}.<template v-if="report.new_ids"> Záznamy dostanou nová ID.</template>
       </p>
       <div v-for="p in report.problems" :key="p" class="alert alert-error">{{ p }}</div>
       <div v-for="w in report.warnings" :key="w" class="alert alert-warning">{{ w }}</div>
