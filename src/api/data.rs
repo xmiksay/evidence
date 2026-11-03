@@ -6,12 +6,15 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::io::{Seek, Write};
+
 use uuid::Uuid;
 
 use super::{Ns, document};
 use crate::error::{AppError, AppResult};
 use crate::service::{
-    attachments, audit, comments, counters, customers, device_types, devices, idps, namespaces, tags, templates, users,
+    attachments, audit, backup, comments, counters, customers, device_types, devices, idps, namespaces, tags,
+    templates, users,
 };
 use crate::state::AppState;
 use crate::{export, labels};
@@ -19,6 +22,7 @@ use crate::{export, labels};
 pub fn router(state: &AppState) -> Router<AppState> {
     // one upload request (all its files) plus some room for the multipart framing
     let upload_limit = state.storage.as_ref().map_or(0, |s| s.max_size as usize) + 1024 * 1024;
+    let restore_limit = (state.config.max_restore_mb as usize).saturating_mul(1024 * 1024);
     Router::new()
         .route("/counters", get(counters_list).post(counters_create))
         .route(
@@ -74,6 +78,11 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/labels/pdf", post(labels_pdf))
         .route("/audit", get(audit_list))
         .route("/settings", get(settings_get).put(settings_update))
+        .route("/admin/backup", get(admin_backup))
+        .route(
+            "/admin/restore",
+            post(admin_restore).layer(DefaultBodyLimit::max(restore_limit)),
+        )
         .route("/users", get(users_list).post(users_create))
         .route("/users/{id}", get(users_get).put(users_update).delete(users_delete))
         .route("/users/{id}/reset-mfa", post(users_reset_mfa))
@@ -634,6 +643,76 @@ async fn settings_get(ns: Ns) -> AppResult<Json<namespaces::Settings>> {
 async fn settings_update(ns: Ns, Json(i): Json<namespaces::Settings>) -> AppResult<Json<namespaces::Settings>> {
     ns.admin()?;
     Ok(Json(namespaces::update_settings(&ns.ctx, i).await?))
+}
+
+#[derive(Deserialize)]
+struct BackupQuery {
+    #[serde(default)]
+    with_audit: bool,
+}
+
+fn io_err(e: std::io::Error) -> AppError {
+    AppError::Internal(e.into())
+}
+
+/// Zip of the namespace's data, built in an anonymous temporary file and streamed from it.
+async fn admin_backup(ns: Ns, Query(q): Query<BackupQuery>) -> AppResult<Response> {
+    ns.session_admin()?;
+    let mut tmp = tempfile::tempfile().map_err(io_err)?;
+    backup::export(&ns.ctx, q.with_audit, &tmp).await?;
+    let len = tmp.seek(std::io::SeekFrom::End(0)).map_err(io_err)?;
+    tmp.rewind().map_err(io_err)?;
+    let body = Body::from_stream(tokio_util::io::ReaderStream::new(tokio::fs::File::from_std(tmp)));
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/zip".to_string()),
+            (header::CONTENT_LENGTH, len.to_string()),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{}\"", export_name(&ns, "zaloha", "zip")),
+            ),
+        ],
+        body,
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct RestoreQuery {
+    /// Only an explicit `dry_run=false` replaces the data.
+    #[serde(default = "yes")]
+    dry_run: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// `multipart/form-data` with the backup in `file`. The report lists the checks; the data is
+/// replaced only when `dry_run=false` and there are no problems (`restored: true`).
+async fn admin_restore(
+    ns: Ns,
+    Query(q): Query<RestoreQuery>,
+    mut form: Multipart,
+) -> AppResult<Json<backup::RestoreReport>> {
+    ns.session_admin()?;
+    let bad = |e: axum::extract::multipart::MultipartError| {
+        AppError::BadRequest(format!("neplatný formulář: {}", e.body_text()))
+    };
+    let mut file = None;
+    while let Some(mut field) = form.next_field().await.map_err(bad)? {
+        if field.name() == Some("file") {
+            let mut tmp = tempfile::tempfile().map_err(io_err)?;
+            while let Some(chunk) = field.chunk().await.map_err(bad)? {
+                tmp.write_all(&chunk).map_err(io_err)?;
+            }
+            tmp.rewind().map_err(io_err)?;
+            file = Some(tmp);
+        }
+    }
+    let file = file.ok_or_else(|| AppError::field("file", "vyberte soubor zálohy"))?;
+    Ok(Json(backup::restore(&ns.ctx, file, q.dry_run).await?))
 }
 
 async fn users_list(ns: Ns) -> AppResult<Json<Vec<users::UserDto>>> {

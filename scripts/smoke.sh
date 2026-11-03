@@ -95,4 +95,26 @@ check "labels zip by filter" "$(curl -sf -b "$jar" -H 'content-type: application
 check "labels need a target" "$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" -H 'content-type: application/json' -d '{}' "http://$HOST/api/labels/zip")" "422"
 check "unknown domain" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: nope.example' "http://127.0.0.1:$PORT/api/auth/config")" "404"
 
+# backup & restore: the data files of a backup taken after restoring are identical
+bdir=$(mktemp -d)
+$BIN ns export smoke -o "$bdir/a.zip" --with-audit >"$bdir/a.json"
+next_before=$($BIN type next PLC)
+$BIN device create --type PLC --parent "ACME-$year-001" -p voltage=12 >/dev/null
+check "restore needs --yes" "$($BIN ns import smoke "$bdir/a.zip" | jq .restored)" "false"
+check "restore" "$($BIN ns import smoke "$bdir/a.zip" --yes | jq .restored)" "true"
+check "numbering continues after restore" "$($BIN type next PLC)" "$next_before"
+$BIN ns export smoke -o "$bdir/b.zip" >"$bdir/b.json"
+check "round trip" "$(jq -c '.checksums | with_entries(select(.key | startswith("data/")))' "$bdir/b.json")" \
+  "$(jq -c '.checksums | with_entries(select(.key | startswith("data/")))' "$bdir/a.json")"
+$BIN ns create smoke2 "Smoke 2" --url "http://smoke2.localhost" >/dev/null
+$BIN ns import smoke2 "$bdir/a.zip" --yes >/dev/null 2>&1 && fail "restore over ids of another namespace accepted"
+check "backup via session" "$(curl -sf -b "$jar" "http://$HOST/api/admin/backup" | head -c 2)" "PK"
+check "backup not via token" "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "http://$HOST/api/admin/backup")" "403"
+check "restore dry run" "$(curl -sf -b "$jar" -F "file=@$bdir/a.zip" "http://$HOST/api/admin/restore" | jq -c '[.restored, .problems]')" "[false,[]]"
+check "restore via session" "$(curl -sf -b "$jar" -F "file=@$bdir/a.zip" "http://$HOST/api/admin/restore?dry_run=false" | jq .restored)" "true"
+check "restore audited" "$($BIN audit --entity namespace | jq '[.[].action] | index("restore") != null')" "true"
+if [[ -n "${EVIDENCE_S3_BUCKET:-}" ]]; then
+  check "attachment file after restore" "$($BIN attachment download "$svg_id" | grep -c '<svg')" "1"
+fi
+
 echo "smoke test passed"

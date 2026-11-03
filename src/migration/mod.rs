@@ -8,6 +8,7 @@ impl MigratorTrait for Migrator {
         vec![
             Box::new(m20261102_000001_init::Migration),
             Box::new(m20261102_000002_comments_attachments::Migration),
+            Box::new(m20261103_000003_audit_backup::Migration),
         ]
     }
 }
@@ -75,6 +76,42 @@ mod m20261102_000002_comments_attachments {
             manager
                 .get_connection()
                 .execute_unprepared("DROP TABLE IF EXISTS attachments, comments CASCADE")
+                .await?;
+            Ok(())
+        }
+    }
+}
+
+mod m20261103_000003_audit_backup {
+    use sea_orm_migration::prelude::*;
+
+    pub struct Migration;
+
+    impl MigrationName for Migration {
+        fn name(&self) -> &str {
+            "m20261103_000003_audit_backup"
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl MigrationTrait for Migration {
+        async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+            manager
+                .get_connection()
+                .execute_unprepared(include_str!("m20261103_000003_audit_backup.sql"))
+                .await?;
+            Ok(())
+        }
+
+        async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+            manager
+                .get_connection()
+                .execute_unprepared(
+                    "DELETE FROM audit_log WHERE action IN ('backup', 'restore'); \
+                     ALTER TABLE audit_log DROP CONSTRAINT audit_log_action_check; \
+                     ALTER TABLE audit_log ADD CONSTRAINT audit_log_action_check \
+                     CHECK (action IN ('create', 'update', 'delete'))",
+                )
                 .await?;
             Ok(())
         }

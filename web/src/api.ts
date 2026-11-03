@@ -306,11 +306,39 @@ export interface AuditEntry {
   id: Id
   entity: string
   entity_id: Id
-  action: 'create' | 'update' | 'delete'
+  action: 'create' | 'update' | 'delete' | 'backup' | 'restore'
   actor: string
   before: unknown
   after: unknown
   at: string
+}
+
+/** `manifest.json` of a namespace backup. */
+export interface BackupManifest {
+  format: string
+  format_version: number
+  app_version: string
+  migration: string | null
+  namespace: { slug: string; name: string; public_url: string }
+  created_at: string
+  created_by: string
+  counts: Record<string, number>
+  with_audit: boolean
+  missing_files: Id[]
+}
+
+/** Result of checking (and with `dry_run=false` applying) a backup. */
+export interface RestoreReport {
+  dry_run: boolean
+  source: BackupManifest
+  /** Rows the restore inserts, per table. */
+  restore: Record<string, number>
+  /** Rows of this namespace the restore deletes, per table. */
+  replace: Record<string, number>
+  /** Anything here blocks the restore. */
+  problems: string[]
+  warnings: string[]
+  restored: boolean
 }
 
 export interface Settings {
@@ -657,6 +685,16 @@ export const api = {
     file('POST', `${base}/labels/pdf`, { ...target, template_id: templateId ?? undefined, layout }),
   audit: (q: { entity?: string; entity_id?: Id | null; limit?: number }) =>
     get<AuditEntry[]>(withQuery(`${base}/audit`, q)),
+  backup: {
+    /** Plain link: the browser streams the zip straight to disk. */
+    downloadUrl: (withAudit: boolean) => withQuery(`${base}/admin/backup`, { with_audit: withAudit || undefined }),
+    /** `dryRun` only checks the backup; otherwise the namespace's data is replaced. */
+    restore: (file: File, dryRun: boolean) => {
+      const fd = new FormData()
+      fd.append('file', file, file.name)
+      return json<RestoreReport>('POST', withQuery(`${base}/admin/restore`, { dry_run: dryRun }), fd)
+    },
+  },
   settings: {
     get: () => get<Settings>(`${base}/settings`),
     update: (b: Settings) => put<Settings>(`${base}/settings`, b),

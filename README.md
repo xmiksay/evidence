@@ -84,6 +84,12 @@ PDF generuje služba [mdcast](https://github.com/xmiksay/mdcast) (`EVIDENCE_MDCA
 `EVIDENCE_MDCAST_TOKEN`; bez ní je PDF vypnuté). PDF i PNG umí jen SVG šablony; velikost štítku
 je `width_mm`/`height_mm` šablony, jinak velikost SVG.
 
+## Záloha a obnova
+
+Admin → **Záloha** (nebo `evidence ns export|import`) stáhne zip se všemi daty organizace
+včetně souborů příloh a obnoví ho – obnova **nahradí** data organizace obsahem zálohy (stejná
+ID), uživatelé, nastavení a audit zůstanou. Formát a pravidla: [docs/BACKUP.md](docs/BACKUP.md).
+
 ## Vývoj
 
 ```sh
@@ -117,6 +123,7 @@ nastaven `EVIDENCE_S3_BUCKET`).
 | `EVIDENCE_S3_PREFIX` | – | prefix klíčů; objekty jsou `<prefix>/<namespace>/devices/<id>/<uuid>` |
 | `EVIDENCE_S3_VIRTUAL_HOSTED` | `false` | path-style (Garage) / virtual-hosted požadavky |
 | `EVIDENCE_MAX_UPLOAD_MB` | `50` | max. velikost jednoho uploadu |
+| `EVIDENCE_MAX_RESTORE_MB` | `2048` | max. velikost zálohy nahrané k obnově přes UI |
 
 Garage: `garage bucket create evidence`, `garage key create evidence`,
 `garage bucket allow --read --write evidence --key evidence`.
@@ -161,6 +168,8 @@ Namespace se zadává `--ns <slug>` nebo `EVIDENCE_NS`. Výstupy jsou JSON.
 ```sh
 evidence ns create acme "ACME s.r.o." --url https://vyroba.acme.cz
 evidence ns set acme --local-require-mfa true
+evidence ns export acme -o acme.zip [--with-audit]           # záloha dat a příloh
+evidence ns import acme acme.zip [--yes]                     # bez --yes jen kontrola
 evidence idp --ns acme add --slug google --name Google --issuer https://accounts.google.com \
     --client-id … --client-secret … --auto-provision --default-role viewer
 evidence user --ns acme link-idp jan google <sub>

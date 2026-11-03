@@ -128,6 +128,30 @@ pub enum NsCmd {
         #[arg(long)]
         local_require_mfa: Option<bool>,
     },
+    /// Back up the namespace's data (devices, types, counters, … and attachment files) to a zip;
+    /// users, IdPs and credentials are not included
+    Export {
+        slug: String,
+        /// Output file
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Also write the audit log (archive only, a restore ignores it)
+        #[arg(long)]
+        with_audit: bool,
+    },
+    /// Restore a backup into the namespace: its current data is REPLACED by the backup
+    /// (users, settings and the audit log stay); prints a report of the checks
+    Import {
+        slug: String,
+        /// Backup zip
+        file: PathBuf,
+        /// Only check the backup and print what would change
+        #[arg(long)]
+        dry_run: bool,
+        /// Confirm replacing the namespace's data
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -653,6 +677,55 @@ async fn run_inner(db: DatabaseConnection, storage: Option<Storage>, command: Co
                     public_url: String::new(),
                 };
                 print(&namespaces::update_settings(&ctx, s).await?);
+            }
+            NsCmd::Export {
+                slug,
+                output,
+                with_audit,
+            } => {
+                let ctx = ctx(&db, &storage, &slug).await?;
+                // written next to the target and renamed, so a failed export leaves no partial file
+                let dir = output
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or(std::path::Path::new("."));
+                let tmp =
+                    tempfile::NamedTempFile::new_in(dir).map_err(|e| anyhow::anyhow!("{}: {e}", dir.display()))?;
+                let manifest = service::backup::export(&ctx, with_audit, tmp.as_file()).await?;
+                tmp.persist(&output)
+                    .map_err(|e| anyhow::anyhow!("{}: {e}", output.display()))?;
+                if !manifest.missing_files.is_empty() {
+                    eprintln!(
+                        "varování: {} příloh chybí v úložišti a v záloze nejsou",
+                        manifest.missing_files.len()
+                    );
+                }
+                print(&manifest);
+            }
+            NsCmd::Import {
+                slug,
+                file,
+                dry_run,
+                yes,
+            } => {
+                let ctx = ctx(&db, &storage, &slug).await?;
+                let dry_run = dry_run || !yes;
+                let report = service::backup::restore(
+                    &ctx,
+                    std::fs::File::open(&file).map_err(|e| anyhow::anyhow!("{}: {e}", file.display()))?,
+                    dry_run,
+                )
+                .await?;
+                print(&report);
+                if !report.problems.is_empty() {
+                    return Err(AppError::validation(format!(
+                        "záloha nejde obnovit: {}",
+                        report.problems.join("; ")
+                    )));
+                }
+                if !yes && !report.restored {
+                    eprintln!("jen kontrola – data namespace {slug} nahradíte přidáním --yes");
+                }
             }
         },
         Command::User(Scoped { ns, cmd }) => {

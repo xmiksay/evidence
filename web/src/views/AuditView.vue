@@ -14,7 +14,7 @@ const ENTITIES = [
   { value: 'template', label: 'Šablony' },
   { value: 'user', label: 'Uživatelé' },
   { value: 'idp', label: 'Poskytovatelé identity' },
-  { value: 'namespace', label: 'Nastavení' },
+  { value: 'namespace', label: 'Nastavení, zálohy' },
 ]
 const entity = ref('')
 const entityId = ref('')
