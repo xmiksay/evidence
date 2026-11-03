@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref } from 'vue'
 import { api, toApiError, type ApiError, type Counter, type CounterValue, type CustomerRef, type Id } from '../api'
 import CustomerPicker from '../components/CustomerPicker.vue'
 import ErrorBox from '../components/ErrorBox.vue'
@@ -37,13 +37,44 @@ const form = reactive({
   name: '',
   resetYearly: false,
   resetPerCustomer: false,
+  /** Counter without resets: its single value, editable right in the form. */
+  hadResets: false,
+  value: 0,
+  origValue: 0,
   busy: false,
   err: null as ApiError | null,
 })
 
+const formEl = ref<HTMLElement | null>(null)
+const valueFormEl = ref<HTMLElement | null>(null)
+
+/** Forms open at the top of the page – bring them into view (the row may be far below). */
+function reveal(el: typeof formEl) {
+  void nextTick(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    el.value?.querySelector<HTMLElement>('input:not([disabled])')?.focus({ preventScroll: true })
+  })
+}
+
+/** The single value of a counter without resets (0 = nothing issued yet). */
+function singleValue(c: Counter): number {
+  return c.values.find((v) => v.year === 0 && !v.customer)?.value ?? 0
+}
+
 function newCounter() {
   valueForm.open = false
-  Object.assign(form, { open: true, id: null, name: '', resetYearly: false, resetPerCustomer: false, err: null })
+  Object.assign(form, {
+    open: true,
+    id: null,
+    name: '',
+    resetYearly: false,
+    resetPerCustomer: false,
+    hadResets: false,
+    value: 0,
+    origValue: 0,
+    err: null,
+  })
+  reveal(formEl)
 }
 
 function editCounter(c: Counter) {
@@ -54,8 +85,12 @@ function editCounter(c: Counter) {
     name: c.name,
     resetYearly: c.reset_yearly,
     resetPerCustomer: c.reset_per_customer,
+    hadResets: c.reset_yearly || c.reset_per_customer,
+    value: singleValue(c),
+    origValue: singleValue(c),
     err: null,
   })
+  reveal(formEl)
 }
 
 async function save() {
@@ -63,8 +98,11 @@ async function save() {
   form.err = null
   try {
     const body = { name: form.name.trim(), reset_yearly: form.resetYearly, reset_per_customer: form.resetPerCustomer }
-    if (form.id === null) await api.counters.create(body)
-    else await api.counters.update(form.id, body)
+    const c = form.id === null ? await api.counters.create(body) : await api.counters.update(form.id, body)
+    const value = Number(form.value) || 0
+    // the single value only makes sense while the counter stays without resets
+    if (!form.hadResets && !c.reset_yearly && !c.reset_per_customer && value !== form.origValue)
+      await api.counters.setValue(c.id, { year: 0, customer_id: null, value })
     form.open = false
     await load()
   } catch (e) {
@@ -109,6 +147,7 @@ function newValue(c: Counter) {
     value: 0,
     err: null,
   })
+  reveal(valueFormEl)
 }
 
 function editValue(c: Counter, v: CounterValue) {
@@ -122,6 +161,7 @@ function editValue(c: Counter, v: CounterValue) {
     value: v.value,
     err: null,
   })
+  reveal(valueFormEl)
 }
 
 async function saveValue() {
@@ -188,7 +228,7 @@ function sortedValues(c: Counter) {
   </p>
   <ErrorBox :error="err" />
 
-  <form v-if="form.open" class="card form" @submit.prevent="save">
+  <form v-if="form.open" ref="formEl" class="card form" @submit.prevent="save">
     <h2>{{ form.id === null ? 'Nové počítadlo' : `Úprava počítadla ${form.name}` }}</h2>
     <ErrorBox :error="form.err" />
     <div class="field narrow">
@@ -223,13 +263,32 @@ function sortedValues(c: Counter) {
       <FieldError :error="form.err" field="reset_yearly" />
       <FieldError :error="form.err" field="reset_per_customer" />
     </div>
+    <div v-if="!form.hadResets && !form.resetYearly && !form.resetPerCustomer" class="field narrow">
+      <label for="c-value">Poslední vydané číslo</label>
+      <input
+        id="c-value"
+        v-model.number="form.value"
+        type="number"
+        min="0"
+        step="1"
+        title="Pořadové číslo naposledy vydané z tohoto počítadla; další zařízení dostane o 1 vyšší. 0 = začít znovu od 1."
+      />
+      <span class="hint">
+        Další zařízení dostane pořadové číslo <span class="mono">{{ (Number(form.value) || 0) + 1 }}</span>; 0 = začít
+        znovu od 1. Nižší hodnota může vést ke kolizi s již vydanými čísly.
+      </span>
+      <FieldError :error="form.err" field="value" />
+    </div>
+    <p v-else-if="form.id !== null" class="hint">
+      Hodnoty jednotlivých let / zákazníků se upravují a nulují v tabulce ve sloupci „Poslední vydaná čísla“.
+    </p>
     <div class="form-actions">
       <button class="btn btn-primary" :disabled="form.busy">Uložit</button>
       <button type="button" class="btn" @click="form.open = false">Zrušit</button>
     </div>
   </form>
 
-  <form v-if="valueForm.open && valueForm.counter" class="card form" @submit.prevent="saveValue">
+  <form v-if="valueForm.open && valueForm.counter" ref="valueFormEl" class="card form" @submit.prevent="saveValue">
     <h2>
       {{ valueForm.existing ? 'Úprava hodnoty' : 'Nová hodnota' }} počítadla {{ valueForm.counter.name }}
     </h2>
