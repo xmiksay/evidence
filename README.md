@@ -192,6 +192,9 @@ evidence type put --code PLC --name "Řídicí jednotka" --pattern "A{seq:03}" -
 evidence device create --type ZAK --customer ACME --tag servis --description "Lis"   # → ACME-2026-001
 evidence device create --type PLC --parent ACME-2026-001 -p voltage=24 -p color=red  # zákazník od předka
 evidence device update A001 -p voltage=230 --tag "Nová linka" --untag servis
+evidence device update A001 --new-number A001b      # ruční přepsání čísla (musí být jedinečné)
+evidence counter set-value global 120                # další číslo bude 121; 0 = vynulovat
+evidence counter set-value ZAK 0 --year 2026 --customer ACME
 evidence device label A001 -o a001.svg
 evidence device graph A001 --tree --svg -o strom.svg
 evidence comment add A001 "**Revize** OK"          # bez textu se čte ze stdin

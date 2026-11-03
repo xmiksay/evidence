@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { api, toApiError, type ApiError, type Counter, type Id } from '../api'
+import { api, toApiError, type ApiError, type Counter, type CounterValue, type CustomerRef, type Id } from '../api'
+import CustomerPicker from '../components/CustomerPicker.vue'
 import ErrorBox from '../components/ErrorBox.vue'
 import FieldError from '../components/FieldError.vue'
 import { isAdmin } from '../session'
@@ -41,10 +42,12 @@ const form = reactive({
 })
 
 function newCounter() {
+  valueForm.open = false
   Object.assign(form, { open: true, id: null, name: '', resetYearly: false, resetPerCustomer: false, err: null })
 }
 
 function editCounter(c: Counter) {
+  valueForm.open = false
   Object.assign(form, {
     open: true,
     id: c.id,
@@ -80,6 +83,89 @@ async function remove(c: Counter) {
   } catch (e) {
     err.value = toApiError(e)
   }
+}
+
+/** Override / reset of one counter value (the last issued number of a period). */
+const valueForm = reactive({
+  open: false,
+  counter: null as Counter | null,
+  /** Editing an existing period (year and customer fixed). */
+  existing: false,
+  year: new Date().getFullYear(),
+  customer: null as CustomerRef | null,
+  value: 0,
+  busy: false,
+  err: null as ApiError | null,
+})
+
+function newValue(c: Counter) {
+  form.open = false
+  Object.assign(valueForm, {
+    open: true,
+    counter: c,
+    existing: false,
+    year: new Date().getFullYear(),
+    customer: null,
+    value: 0,
+    err: null,
+  })
+}
+
+function editValue(c: Counter, v: CounterValue) {
+  form.open = false
+  Object.assign(valueForm, {
+    open: true,
+    counter: c,
+    existing: true,
+    year: v.year,
+    customer: v.customer,
+    value: v.value,
+    err: null,
+  })
+}
+
+async function saveValue() {
+  const c = valueForm.counter
+  if (!c) return
+  valueForm.busy = true
+  valueForm.err = null
+  try {
+    await api.counters.setValue(c.id, {
+      year: Number(valueForm.year) || 0,
+      customer_id: valueForm.customer?.id ?? null,
+      value: Number(valueForm.value) || 0,
+    })
+    valueForm.open = false
+    await load()
+  } catch (e) {
+    valueForm.err = toApiError(e)
+  } finally {
+    valueForm.busy = false
+  }
+}
+
+function periodLabel(c: Counter, v: CounterValue): string {
+  const parts = []
+  if (c.reset_yearly) parts.push(String(v.year))
+  if (c.reset_per_customer && v.customer) parts.push(v.customer.name)
+  return parts.length ? ` (${parts.join(', ')})` : ''
+}
+
+async function resetValue(c: Counter, v: CounterValue) {
+  if (!confirmAction(`Vynulovat počítadlo ${c.name}${periodLabel(c, v)}? Další zařízení dostane pořadové číslo 1.`))
+    return
+  err.value = null
+  try {
+    await api.counters.setValue(c.id, { year: v.year, customer_id: v.customer?.id ?? null, value: 0 })
+    await load()
+  } catch (e) {
+    err.value = toApiError(e)
+  }
+}
+
+/** Without resets a counter has a single period; it can be added only while it is missing. */
+function canAddValue(c: Counter): boolean {
+  return c.reset_yearly || c.reset_per_customer || !c.values.length
 }
 
 function sortedValues(c: Counter) {
@@ -143,6 +229,58 @@ function sortedValues(c: Counter) {
     </div>
   </form>
 
+  <form v-if="valueForm.open && valueForm.counter" class="card form" @submit.prevent="saveValue">
+    <h2>
+      {{ valueForm.existing ? 'Úprava hodnoty' : 'Nová hodnota' }} počítadla {{ valueForm.counter.name }}
+    </h2>
+    <ErrorBox :error="valueForm.err" />
+    <div v-if="valueForm.counter.reset_yearly" class="field narrow">
+      <label for="v-year">Rok<span class="req">*</span></label>
+      <input
+        id="v-year"
+        v-model.number="valueForm.year"
+        type="number"
+        min="1"
+        max="9999"
+        required
+        :disabled="valueForm.existing"
+        title="Rok, jehož řadu nastavujete"
+      />
+      <FieldError :error="valueForm.err" field="year" />
+    </div>
+    <div v-if="valueForm.counter.reset_per_customer" class="field narrow">
+      <span class="label">Zákazník<span class="req">*</span></span>
+      <CustomerPicker
+        v-model="valueForm.customer"
+        :disabled="valueForm.existing"
+        :clearable="false"
+        :invalid="!!valueForm.err?.fields.customer_id"
+      />
+      <FieldError :error="valueForm.err" field="customer_id" />
+    </div>
+    <div class="field narrow">
+      <label for="v-value">Poslední vydané číslo<span class="req">*</span></label>
+      <input
+        id="v-value"
+        v-model.number="valueForm.value"
+        type="number"
+        min="0"
+        step="1"
+        required
+        title="Pořadové číslo naposledy vydané v této řadě; další zařízení dostane o 1 vyšší. 0 = začít znovu od 1."
+      />
+      <span class="hint">
+        Další zařízení dostane pořadové číslo <span class="mono">{{ (Number(valueForm.value) || 0) + 1 }}</span>;
+        0 = začít znovu od 1. Pozor, nižší hodnota může vést ke kolizi s již vydanými čísly.
+      </span>
+      <FieldError :error="valueForm.err" field="value" />
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" :disabled="valueForm.busy">Uložit</button>
+      <button type="button" class="btn" @click="valueForm.open = false">Zrušit</button>
+    </div>
+  </form>
+
   <div class="card table-card">
     <div class="table-wrap">
       <table class="table">
@@ -173,12 +311,13 @@ function sortedValues(c: Counter) {
               <span v-if="!c.device_types.length" class="muted">–</span>
             </td>
             <td>
-              <span v-if="!c.values.length" class="muted">–</span>
+              <span v-if="!c.values.length" class="muted">– </span>
               <table v-else class="values">
                 <tr v-if="c.reset_yearly || c.reset_per_customer">
                   <th v-if="c.reset_yearly">Rok</th>
                   <th v-if="c.reset_per_customer">Zákazník</th>
                   <th>Číslo</th>
+                  <th v-if="isAdmin" />
                 </tr>
                 <tr v-for="v in sortedValues(c)" :key="`${v.year}-${v.customer?.id ?? 0}`">
                   <td v-if="c.reset_yearly">{{ v.year || '–' }}</td>
@@ -187,8 +326,31 @@ function sortedValues(c: Counter) {
                     <span v-else class="muted">–</span>
                   </td>
                   <td class="mono">{{ v.value }}</td>
+                  <td v-if="isAdmin" class="value-actions">
+                    <button type="button" class="btn btn-link btn-sm" title="Přepsat poslední vydané číslo" @click="editValue(c, v)">
+                      upravit
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-link btn-sm"
+                      title="Začít znovu od 1"
+                      :disabled="v.value === 0"
+                      @click="resetValue(c, v)"
+                    >
+                      vynulovat
+                    </button>
+                  </td>
                 </tr>
               </table>
+              <button
+                v-if="isAdmin && canAddValue(c)"
+                type="button"
+                class="btn btn-link btn-sm"
+                :title="c.values.length ? 'Nastavit hodnotu pro další rok / zákazníka' : 'Nastavit poslední vydané číslo'"
+                @click="newValue(c)"
+              >
+                + nastavit hodnotu
+              </button>
             </td>
             <td class="muted small">{{ fmtDate(c.created_at) }}</td>
             <td v-if="isAdmin" class="actions">
@@ -237,6 +399,9 @@ table.values td {
   border: 0;
   background: none;
   text-align: left;
+}
+.value-actions {
+  white-space: nowrap;
 }
 table.values th {
   color: var(--muted);

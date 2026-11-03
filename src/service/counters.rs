@@ -1,5 +1,6 @@
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set,
+    TransactionTrait,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -37,6 +38,18 @@ pub struct CounterInput {
     pub reset_yearly: bool,
     #[serde(default)]
     pub reset_per_customer: bool,
+}
+
+/// Sets one value of a counter (the last issued number of a period); `value` 0 restarts the
+/// period from 1.
+#[derive(Deserialize)]
+pub struct CounterValueInput {
+    /// Ignored (0) when the counter does not reset yearly.
+    #[serde(default)]
+    pub year: i32,
+    /// Ignored when the counter does not reset per customer.
+    pub customer_id: Option<Uuid>,
+    pub value: i64,
 }
 
 impl CounterInput {
@@ -180,6 +193,69 @@ pub async fn delete(ctx: &Ctx, id: Uuid) -> AppResult<()> {
     counter::Entity::delete_by_id(id).exec(&ctx.db).await?;
     audit::record(&ctx.db, ctx, "counter", id, "delete", audit::snapshot(&m), None).await?;
     Ok(())
+}
+
+/// Overrides (or with 0 resets) the last issued number of one period of the counter.
+pub async fn set_value(ctx: &Ctx, id: Uuid, input: CounterValueInput) -> AppResult<CounterDto> {
+    let txn = ctx.db.begin().await?;
+    let c = find(&txn, ctx, id).await?;
+    if input.value < 0 {
+        return Err(AppError::field("value", "hodnota nesmí být záporná"));
+    }
+    let year = if c.reset_yearly {
+        if !(1..=9999).contains(&input.year) {
+            return Err(AppError::field("year", "zadejte rok"));
+        }
+        input.year
+    } else {
+        0
+    };
+    let customer_id = if c.reset_per_customer {
+        let cid = input
+            .customer_id
+            .ok_or_else(|| AppError::field("customer_id", "počítadlo čísluje podle zákazníka, vyberte zákazníka"))?;
+        customers::find(&txn, ctx, cid)
+            .await
+            .map_err(|_| AppError::field("customer_id", "zákazník neexistuje"))?;
+        cid
+    } else {
+        Uuid::nil()
+    };
+    let key = (c.id, year, customer_id);
+    let before = counter_value::Entity::find_by_id(key).one(&txn).await?;
+    if before.as_ref().map_or(0, |v| v.value) != input.value {
+        counter_value::Entity::delete_by_id(key).exec(&txn).await?;
+        // 0 = nothing issued yet, same as a missing row
+        if input.value > 0 {
+            counter_value::ActiveModel {
+                counter_id: Set(c.id),
+                year: Set(year),
+                customer_id: Set(customer_id),
+                value: Set(input.value),
+            }
+            .insert(&txn)
+            .await?;
+        }
+        let snap = |value: i64| {
+            Some(serde_json::json!({
+                "year": year,
+                "customer_id": (!customer_id.is_nil()).then_some(customer_id),
+                "value": value,
+            }))
+        };
+        audit::record(
+            &txn,
+            ctx,
+            "counter",
+            c.id,
+            "update",
+            snap(before.map_or(0, |v| v.value)),
+            snap(input.value),
+        )
+        .await?;
+    }
+    txn.commit().await?;
+    dto(&ctx.db, c).await
 }
 
 /// The next number of `pattern` on this counter (does not consume it); `{CUST}` stays as is
