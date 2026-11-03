@@ -151,6 +151,10 @@ pub enum NsCmd {
         /// Confirm replacing the namespace's data
         #[arg(long)]
         yes: bool,
+        /// Give every row a fresh id (needed to restore next to the source namespace on the
+        /// same instance)
+        #[arg(long)]
+        new_ids: bool,
     },
 }
 
@@ -707,6 +711,7 @@ async fn run_inner(db: DatabaseConnection, storage: Option<Storage>, command: Co
                 file,
                 dry_run,
                 yes,
+                new_ids,
             } => {
                 let ctx = ctx(&db, &storage, &slug).await?;
                 let dry_run = dry_run || !yes;
@@ -714,6 +719,7 @@ async fn run_inner(db: DatabaseConnection, storage: Option<Storage>, command: Co
                     &ctx,
                     std::fs::File::open(&file).map_err(|e| anyhow::anyhow!("{}: {e}", file.display()))?,
                     dry_run,
+                    new_ids,
                 )
                 .await?;
                 print(&report);

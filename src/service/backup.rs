@@ -3,7 +3,8 @@
 //! A backup is a zip with `manifest.json`, one JSONL file per table under `data/`, the
 //! attachment objects under `files/<attachment id>` and optionally `audit.jsonl`. Users, IdPs,
 //! credentials, sessions and tokens are never included. A restore **replaces** the data of the
-//! target namespace with the backup, keeping the original ids; the audit log is left alone.
+//! target namespace with the backup, keeping the original ids (or, with `new_ids`, giving every
+//! row a fresh one); the audit log is left alone.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Seek, Write};
@@ -481,6 +482,8 @@ pub struct RestoreReport {
     pub restore: BTreeMap<String, u64>,
     /// Rows of the target namespace that the restore deletes, per table.
     pub replace: BTreeMap<String, u64>,
+    /// Whether the rows got fresh ids instead of the backup's.
+    pub new_ids: bool,
     /// Anything here blocks the restore.
     pub problems: Vec<String>,
     pub warnings: Vec<String>,
@@ -679,17 +682,15 @@ where
     Ok(n)
 }
 
-async fn check_foreign<C: ConnectionTrait>(db: &C, ns: Uuid, d: &Data, problems: &mut Vec<String>) -> AppResult<()> {
+/// Ids of the backup already used by another namespace, per table.
+async fn id_conflicts<C: ConnectionTrait>(db: &C, ns: Uuid, d: &Data) -> AppResult<BTreeMap<&'static str, u64>> {
+    let mut out = BTreeMap::new();
     macro_rules! check {
         ($name:literal, $m:ident, $field:ident) => {
             let ids: Vec<Uuid> = d.$field.iter().map(|r| r.id).collect();
             let n = foreign_ids::<$m::Entity, _>(db, ns, $m::Column::Id, $m::Column::NamespaceId, &ids).await?;
             if n > 0 {
-                problems.push(format!(
-                    "{}: {n} záznamů se stejným ID už patří jinému namespace (obnova na stejné instanci, \
-                     odkud záloha pochází, není podporována)",
-                    $name
-                ));
+                out.insert($name, n);
             }
         };
     }
@@ -701,7 +702,71 @@ async fn check_foreign<C: ConnectionTrait>(db: &C, ns: Uuid, d: &Data, problems:
     check!("devices", device, devices);
     check!("comments", comment, comments);
     check!("attachments", attachment, attachments);
-    Ok(())
+    Ok(out)
+}
+
+/// Gives every row a fresh id and rewrites the references between them. User ids are not
+/// part of the backup's ids and stay as they are. Returns the original id of every attachment
+/// (its file in the archive) by its new id.
+fn remap(d: &mut Data) -> HashMap<Uuid, Uuid> {
+    let mut map: HashMap<Uuid, Uuid> = HashMap::new();
+    let mut fresh = |id: &mut Uuid| {
+        let new = crate::entity::new_id();
+        map.insert(*id, new);
+        *id = new;
+    };
+    d.customers.iter_mut().for_each(|r| fresh(&mut r.id));
+    d.tags.iter_mut().for_each(|r| fresh(&mut r.id));
+    d.counters.iter_mut().for_each(|r| fresh(&mut r.id));
+    d.label_templates.iter_mut().for_each(|r| fresh(&mut r.id));
+    d.device_types.iter_mut().for_each(|r| fresh(&mut r.id));
+    d.devices.iter_mut().for_each(|r| fresh(&mut r.id));
+    d.comments.iter_mut().for_each(|r| fresh(&mut r.id));
+    let mut files = HashMap::new();
+    for r in &mut d.attachments {
+        let old = r.id;
+        fresh(&mut r.id);
+        files.insert(r.id, old);
+    }
+    // a reference outside the backup is reported by check_references and kept as is;
+    // the nil customer of counter_values ("not per customer") is never in the map
+    let to = |id: &mut Uuid| {
+        if let Some(n) = map.get(id) {
+            *id = *n;
+        }
+    };
+    for r in &mut d.counter_values {
+        to(&mut r.counter_id);
+        to(&mut r.customer_id);
+    }
+    for r in &mut d.device_types {
+        to(&mut r.counter_id);
+    }
+    for r in &mut d.device_type_parents {
+        to(&mut r.device_type_id);
+        to(&mut r.parent_type_id);
+    }
+    for r in &mut d.device_type_templates {
+        to(&mut r.device_type_id);
+        to(&mut r.template_id);
+    }
+    for r in &mut d.devices {
+        to(&mut r.device_type_id);
+        r.parent_id.iter_mut().for_each(to);
+        r.customer_id.iter_mut().for_each(to);
+    }
+    for r in &mut d.device_tags {
+        to(&mut r.device_id);
+        to(&mut r.tag_id);
+    }
+    for r in &mut d.comments {
+        to(&mut r.device_id);
+    }
+    for r in &mut d.attachments {
+        to(&mut r.device_id);
+        r.comment_id.iter_mut().for_each(to);
+    }
+    files
 }
 
 /// Current row counts of the target namespace (what the restore deletes).
@@ -745,12 +810,14 @@ where
     Ok(())
 }
 
-/// Checks a backup and, unless `dry_run`, replaces the namespace's data with it.
+/// Checks a backup and, unless `dry_run`, replaces the namespace's data with it. With
+/// `new_ids` every row gets a fresh id, so a backup can be restored next to its source
+/// namespace on the same instance.
 ///
 /// Attachment objects are uploaded under the target namespace before the database
 /// transaction and removed again when it fails; the replaced objects are deleted after the
 /// commit.
-pub async fn restore<R: Read + Seek>(ctx: &Ctx, reader: R, dry_run: bool) -> AppResult<RestoreReport> {
+pub async fn restore<R: Read + Seek>(ctx: &Ctx, reader: R, dry_run: bool, new_ids: bool) -> AppResult<RestoreReport> {
     let ns = ctx.ns_id();
     let (mut ar, manifest, mut data) = open(reader)?;
     let mut problems = Vec::new();
@@ -768,7 +835,22 @@ pub async fn restore<R: Read + Seek>(ctx: &Ctx, reader: R, dry_run: bool) -> App
         }
     }
     check_references(&data, &mut problems);
-    check_foreign(&ctx.db, ns, &data, &mut problems).await?;
+    // attachment files in the archive are named by the original id
+    let mut file_of: HashMap<Uuid, Uuid> = data.attachments.iter().map(|a| (a.id, a.id)).collect();
+    if new_ids {
+        file_of = remap(&mut data);
+    } else {
+        // the backup comes from this instance: fail right away, even for a dry run
+        let found = id_conflicts(&ctx.db, ns, &data).await?;
+        if !found.is_empty() {
+            let tables: Vec<String> = found.iter().map(|(t, n)| format!("{t} {n}")).collect();
+            return Err(AppError::Conflict(format!(
+                "ID ze zálohy už patří jinému namespace ({}), záloha pochází z této instance; \
+                 obnovte ji s novými ID",
+                tables.join(", ")
+            )));
+        }
+    }
     let devices = parents_first(std::mem::take(&mut data.devices));
     match devices {
         Some(d) => data.devices = d,
@@ -779,14 +861,14 @@ pub async fn restore<R: Read + Seek>(ctx: &Ctx, reader: R, dry_run: bool) -> App
     let missing: HashSet<Uuid> = manifest.missing_files.iter().copied().collect();
     let mut without_file = 0;
     for a in &data.attachments {
-        match ar.read(&file_path(a.id))? {
+        match ar.read(&file_path(file_of[&a.id]))? {
             Some(bytes) if hex::encode(Sha256::digest(&bytes)) == a.sha256 => {}
             Some(_) => problems.push(format!(
                 "příloha {} ({}): kontrolní součet nesouhlasí",
                 a.id, a.file_name
             )),
             None => {
-                if !missing.contains(&a.id) {
+                if !missing.contains(&file_of[&a.id]) {
                     problems.push(format!("příloha {} ({}): soubor v archivu chybí", a.id, a.file_name));
                 }
                 without_file += 1;
@@ -833,6 +915,7 @@ pub async fn restore<R: Read + Seek>(ctx: &Ctx, reader: R, dry_run: bool) -> App
         source: manifest.clone(),
         restore: counts(&data),
         replace: current_counts(&ctx.db, ns).await?,
+        new_ids,
         problems,
         warnings,
         restored: false,
@@ -847,7 +930,7 @@ pub async fn restore<R: Read + Seek>(ctx: &Ctx, reader: R, dry_run: bool) -> App
     if let Some(storage) = &ctx.storage {
         for a in &data.attachments {
             let key = storage.new_key(&ctx.ns.slug, a.device_id);
-            if let Some(bytes) = ar.read(&file_path(a.id))? {
+            if let Some(bytes) = ar.read(&file_path(file_of[&a.id]))? {
                 if let Err(e) = storage.put(&key, bytes.into()).await {
                     storage.delete(&uploaded).await;
                     return Err(e);
@@ -858,7 +941,7 @@ pub async fn restore<R: Read + Seek>(ctx: &Ctx, reader: R, dry_run: bool) -> App
         }
     }
 
-    match replace(ctx, data, keys, &manifest).await {
+    match replace(ctx, data, keys, &manifest, new_ids).await {
         Ok(old_keys) => {
             if let Some(storage) = &ctx.storage {
                 storage.delete(&old_keys).await;
@@ -877,7 +960,13 @@ pub async fn restore<R: Read + Seek>(ctx: &Ctx, reader: R, dry_run: bool) -> App
 
 /// The database part of a restore, in one transaction. Returns the object keys of the
 /// replaced attachments.
-async fn replace(ctx: &Ctx, d: Data, mut keys: HashMap<Uuid, String>, manifest: &Manifest) -> AppResult<Vec<String>> {
+async fn replace(
+    ctx: &Ctx,
+    d: Data,
+    mut keys: HashMap<Uuid, String>,
+    manifest: &Manifest,
+    new_ids: bool,
+) -> AppResult<Vec<String>> {
     let ns = ctx.ns_id();
     let txn = ctx.db.begin().await?;
     let old_keys: Vec<String> = attachment::Entity::find()
@@ -923,6 +1012,7 @@ async fn replace(ctx: &Ctx, d: Data, mut keys: HashMap<Uuid, String>, manifest: 
             "created_by": manifest.created_by,
             "app_version": manifest.app_version,
             "counts": manifest.counts,
+            "new_ids": new_ids,
         })),
     )
     .await?;
@@ -962,6 +1052,25 @@ mod tests {
     #[test]
     fn cycle_is_detected() {
         assert!(parents_first(vec![dev(1, Some(2)), dev(2, Some(1))]).is_none());
+    }
+
+    #[test]
+    fn remap_keeps_references() {
+        let mut d = Data {
+            devices: vec![dev(1, None), dev(2, Some(1))],
+            device_tags: vec![DeviceTagRow {
+                device_id: Uuid::from_u128(2),
+                tag_id: Uuid::from_u128(9),
+            }],
+            ..Default::default()
+        };
+        remap(&mut d);
+        assert_ne!(d.devices[0].id, Uuid::from_u128(1));
+        assert_eq!(d.devices[1].parent_id, Some(d.devices[0].id));
+        assert_eq!(d.device_tags[0].device_id, d.devices[1].id);
+        // not in the backup: left for check_references
+        assert_eq!(d.device_tags[0].tag_id, Uuid::from_u128(9));
+        assert_eq!(d.devices[0].device_type_id, Uuid::nil());
     }
 
     #[test]

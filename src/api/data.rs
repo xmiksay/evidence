@@ -683,6 +683,9 @@ struct RestoreQuery {
     /// Only an explicit `dry_run=false` replaces the data.
     #[serde(default = "yes")]
     dry_run: bool,
+    /// Give every row a fresh id instead of the backup's.
+    #[serde(default)]
+    new_ids: bool,
 }
 
 fn yes() -> bool {
@@ -712,7 +715,7 @@ async fn admin_restore(
         }
     }
     let file = file.ok_or_else(|| AppError::field("file", "vyberte soubor zálohy"))?;
-    Ok(Json(backup::restore(&ns.ctx, file, q.dry_run).await?))
+    Ok(Json(backup::restore(&ns.ctx, file, q.dry_run, q.new_ids).await?))
 }
 
 async fn users_list(ns: Ns) -> AppResult<Json<Vec<users::UserDto>>> {

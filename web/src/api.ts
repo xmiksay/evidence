@@ -335,6 +335,8 @@ export interface RestoreReport {
   restore: Record<string, number>
   /** Rows of this namespace the restore deletes, per table. */
   replace: Record<string, number>
+  /** The rows got fresh ids instead of the backup's. */
+  new_ids: boolean
   /** Anything here blocks the restore. */
   problems: string[]
   warnings: string[]
@@ -688,11 +690,18 @@ export const api = {
   backup: {
     /** Plain link: the browser streams the zip straight to disk. */
     downloadUrl: (withAudit: boolean) => withQuery(`${base}/admin/backup`, { with_audit: withAudit || undefined }),
-    /** `dryRun` only checks the backup; otherwise the namespace's data is replaced. */
-    restore: (file: File, dryRun: boolean) => {
+    /**
+     * `dryRun` only checks the backup; otherwise the namespace's data is replaced. `newIds`
+     * gives every row a fresh id (a backup whose ids another namespace uses fails with 409).
+     */
+    restore: (file: File, dryRun: boolean, newIds: boolean) => {
       const fd = new FormData()
       fd.append('file', file, file.name)
-      return json<RestoreReport>('POST', withQuery(`${base}/admin/restore`, { dry_run: dryRun }), fd)
+      return json<RestoreReport>(
+        'POST',
+        withQuery(`${base}/admin/restore`, { dry_run: dryRun, new_ids: newIds || undefined }),
+        fd,
+      )
     },
   },
   settings: {

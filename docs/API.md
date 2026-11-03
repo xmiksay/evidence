@@ -337,6 +337,8 @@ Deleting a device deletes its comments and attachments (S3 objects best effort, 
   domain, or the default public URL).
 - Backup & restore (admin, **browser session only**, tokens get `403`), see [BACKUP.md](BACKUP.md):
   `GET /api/admin/backup?with_audit=` → `application/zip`;
-  `POST /api/admin/restore?dry_run=false` (multipart `file`; without `dry_run=false` only checks) → `RestoreReport`
-  `{ dry_run, source, restore, replace, problems, warnings, restored }`. The restore **replaces**
-  the namespace's data and keeps users, settings and the audit log.
+  `POST /api/admin/restore?dry_run=false&new_ids=true` (multipart `file`; without `dry_run=false`
+  only checks) → `RestoreReport` `{ dry_run, source, restore, replace, new_ids, problems, warnings,
+  restored }`. The restore **replaces** the namespace's data and keeps users, settings and the
+  audit log. A backup whose ids already belong to another namespace fails with `409 conflict`
+  (also for a dry run); `new_ids=true` gives every row a fresh id instead.
