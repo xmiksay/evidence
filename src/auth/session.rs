@@ -2,6 +2,7 @@ use axum_extra::extract::cookie::{Cookie, SameSite};
 use rand::RngCore;
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
 use crate::entity::{namespace, session, user};
 use crate::error::AppResult;
@@ -94,7 +95,7 @@ pub async fn revoke<C: ConnectionTrait>(db: &C, token: &str) -> AppResult<()> {
     Ok(())
 }
 
-pub async fn revoke_user<C: ConnectionTrait>(db: &C, user_id: i64) -> AppResult<()> {
+pub async fn revoke_user<C: ConnectionTrait>(db: &C, user_id: Uuid) -> AppResult<()> {
     session::Entity::delete_many()
         .filter(session::Column::UserId.eq(user_id))
         .exec(db)

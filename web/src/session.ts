@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue'
-import { ApiError, auth, type Role, type Session } from './api'
+import { ApiError, auth, type Role, type Session, type Id } from './api'
 
 /** Current session (null = not loaded / not logged in). */
 export const session = ref<Session | null>(null)
@@ -45,6 +45,6 @@ export const isEditor = computed(() => hasRole('editor'))
 export const isAdmin = computed(() => hasRole('admin'))
 
 /** Comments and attachments: the author changes their own, an admin any. */
-export function canModify(ownerId: number | null): boolean {
+export function canModify(ownerId: Id | null): boolean {
   return isAdmin.value || (ownerId !== null && ownerId === session.value?.user.id)
 }

@@ -2,6 +2,7 @@ use rand::RngCore;
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use sha2::{Digest, Sha256};
 use totp_rs::{Algorithm, Secret, TOTP};
+use uuid::Uuid;
 
 use crate::entity::{namespace, recovery_code, user, user_totp};
 use crate::error::{AppError, AppResult};
@@ -109,7 +110,7 @@ pub async fn confirm<C: ConnectionTrait>(
     regenerate_recovery(db, user.id).await
 }
 
-pub async fn regenerate_recovery<C: ConnectionTrait>(db: &C, user_id: i64) -> AppResult<Vec<String>> {
+pub async fn regenerate_recovery<C: ConnectionTrait>(db: &C, user_id: Uuid) -> AppResult<Vec<String>> {
     recovery_code::Entity::delete_many()
         .filter(recovery_code::Column::UserId.eq(user_id))
         .exec(db)
@@ -170,7 +171,7 @@ pub async fn verify<C: ConnectionTrait>(
     Ok(false)
 }
 
-pub async fn remove<C: ConnectionTrait>(db: &C, user_id: i64) -> AppResult<()> {
+pub async fn remove<C: ConnectionTrait>(db: &C, user_id: Uuid) -> AppResult<()> {
     user_totp::Entity::delete_by_id(user_id).exec(db).await?;
     recovery_code::Entity::delete_many()
         .filter(recovery_code::Column::UserId.eq(user_id))

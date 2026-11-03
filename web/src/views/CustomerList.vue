@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
-import { api, toApiError, type ApiError, type Customer, type CustomerWrite } from '../api'
+import { api, toApiError, type ApiError, type Customer, type CustomerWrite, type Id } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import FieldError from '../components/FieldError.vue'
 import { isEditor } from '../session'
@@ -27,7 +27,7 @@ const empty = (): CustomerWrite => ({
 
 const form = reactive({
   open: false,
-  id: null as number | null,
+  id: null as Id | null,
   data: empty(),
   busy: false,
   err: null as ApiError | null,

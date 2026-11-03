@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use uuid::Uuid;
 
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set,
@@ -11,7 +12,7 @@ use crate::error::{AppError, AppResult};
 
 #[derive(Clone, Serialize)]
 pub struct TagRef {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
     pub color: String,
 }
@@ -28,7 +29,7 @@ impl From<&tag::Model> for TagRef {
 
 #[derive(Serialize)]
 pub struct TagDto {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
     pub color: String,
     pub device_count: u64,
@@ -54,7 +55,7 @@ fn check_color(c: &str) -> AppResult<String> {
     }
 }
 
-pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<tag::Model> {
+pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: Uuid) -> AppResult<tag::Model> {
     tag::Entity::find_by_id(id)
         .filter(tag::Column::NamespaceId.eq(ctx.ns_id()))
         .one(db)
@@ -97,7 +98,7 @@ pub async fn list(ctx: &Ctx) -> AppResult<Vec<TagDto>> {
     Ok(out)
 }
 
-pub async fn get(ctx: &Ctx, id: i64) -> AppResult<TagDto> {
+pub async fn get(ctx: &Ctx, id: Uuid) -> AppResult<TagDto> {
     dto(&ctx.db, find(&ctx.db, ctx, id).await?).await
 }
 
@@ -115,7 +116,7 @@ pub async fn create(ctx: &Ctx, input: TagInput) -> AppResult<TagDto> {
     dto(&ctx.db, m).await
 }
 
-pub async fn update(ctx: &Ctx, id: i64, input: TagInput) -> AppResult<TagDto> {
+pub async fn update(ctx: &Ctx, id: Uuid, input: TagInput) -> AppResult<TagDto> {
     let before = find(&ctx.db, ctx, id).await?;
     let mut am: tag::ActiveModel = before.clone().into();
     am.name = Set(trimmed(&input.name, "name")?);
@@ -134,7 +135,7 @@ pub async fn update(ctx: &Ctx, id: i64, input: TagInput) -> AppResult<TagDto> {
     dto(&ctx.db, m).await
 }
 
-pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
+pub async fn delete(ctx: &Ctx, id: Uuid) -> AppResult<()> {
     let m = find(&ctx.db, ctx, id).await?;
     tag::Entity::delete_by_id(id).exec(&ctx.db).await?;
     audit::record(&ctx.db, ctx, "tag", id, "delete", audit::snapshot(&m), None).await?;
@@ -142,7 +143,7 @@ pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
 }
 
 /// Tags of the given devices.
-pub async fn of_devices<C: ConnectionTrait>(db: &C, device_ids: &[i64]) -> AppResult<HashMap<i64, Vec<TagRef>>> {
+pub async fn of_devices<C: ConnectionTrait>(db: &C, device_ids: &[Uuid]) -> AppResult<HashMap<Uuid, Vec<TagRef>>> {
     if device_ids.is_empty() {
         return Ok(HashMap::new());
     }
@@ -150,14 +151,14 @@ pub async fn of_devices<C: ConnectionTrait>(db: &C, device_ids: &[i64]) -> AppRe
         .filter(device_tag::Column::DeviceId.is_in(device_ids.iter().copied()))
         .all(db)
         .await?;
-    let tags: HashMap<i64, TagRef> = tag::Entity::find()
+    let tags: HashMap<Uuid, TagRef> = tag::Entity::find()
         .filter(tag::Column::Id.is_in(links.iter().map(|l| l.tag_id)))
         .all(db)
         .await?
         .iter()
         .map(|t| (t.id, t.into()))
         .collect();
-    let mut out: HashMap<i64, Vec<TagRef>> = HashMap::new();
+    let mut out: HashMap<Uuid, Vec<TagRef>> = HashMap::new();
     for l in links {
         if let Some(t) = tags.get(&l.tag_id) {
             out.entry(l.device_id).or_default().push(t.clone());
@@ -170,7 +171,7 @@ pub async fn of_devices<C: ConnectionTrait>(db: &C, device_ids: &[i64]) -> AppRe
 }
 
 /// Replaces the tags of a device (tags must belong to the namespace).
-pub async fn set_for_device<C: ConnectionTrait>(db: &C, ctx: &Ctx, device_id: i64, tag_ids: &[i64]) -> AppResult<()> {
+pub async fn set_for_device<C: ConnectionTrait>(db: &C, ctx: &Ctx, device_id: Uuid, tag_ids: &[Uuid]) -> AppResult<()> {
     let mut ids = tag_ids.to_vec();
     ids.sort_unstable();
     ids.dedup();

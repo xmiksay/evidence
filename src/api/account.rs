@@ -4,6 +4,7 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use uuid::Uuid;
 use webauthn_rs::prelude::RegisterPublicKeyCredential;
 
 use super::{AnySession, Authed};
@@ -42,7 +43,7 @@ async fn tokens_create(
 async fn tokens_revoke(
     State(state): State<AppState>,
     Authed(cur): Authed,
-    Path(id): Path<i64>,
+    Path(id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
     pat::revoke(&state.db, cur.namespace.id, Some(cur.user.id), id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -59,7 +60,7 @@ pub async fn tokens_all(State(state): State<AppState>, Authed(cur): Authed) -> A
 pub async fn tokens_revoke_any(
     State(state): State<AppState>,
     Authed(cur): Authed,
-    Path(id): Path<i64>,
+    Path(id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
     if cur.user.role != "admin" {
         return Err(AppError::forbidden());
@@ -187,7 +188,7 @@ async fn webauthn_finish(
 async fn webauthn_remove(
     State(state): State<AppState>,
     Authed(cur): Authed,
-    Path(id): Path<i64>,
+    Path(id): Path<Uuid>,
 ) -> AppResult<StatusCode> {
     webauthn::remove(&state.db, cur.user.id, id).await?;
     Ok(StatusCode::NO_CONTENT)

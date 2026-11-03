@@ -1,9 +1,10 @@
 # Evidence REST API
 
-All endpoints are JSON (`application/json`) unless stated otherwise. IDs are 64-bit integers,
-timestamps are RFC 3339 strings. The browser authenticates with an HTTP-only session cookie
-`evidence_session` (the SPA sends `credentials: "include"`, same origin); scripts and the MCP
-server use personal access tokens (`Authorization: Bearer evd_…`, see *Tokens*).
+All endpoints are JSON (`application/json`) unless stated otherwise. IDs are UUIDv7 strings
+(shortened to `"0196…07"` in the examples below), timestamps are RFC 3339 strings. The browser
+authenticates with an HTTP-only session cookie `evidence_session` (the SPA sends
+`credentials: "include"`, same origin); scripts and the MCP server use
+personal access tokens (`Authorization: Bearer evd_…`, see *Tokens*).
 
 ## Errors
 
@@ -56,7 +57,7 @@ Browser navigation (not fetch). `302` to the IdP. The IdP returns to
 ```json
 { "state": "authenticated",           // | "mfa_required" | "mfa_setup_required"
   "namespace": { "slug": "acme", "name": "ACME s.r.o." },
-  "user": { "id": 1, "username": "jan", "display_name": "Jan", "email": "jan@x.cz", "role": "admin" },
+  "user": { "id": "0196…01", "username": "jan", "display_name": "Jan", "email": "jan@x.cz", "role": "admin" },
   "mfa_methods": ["totp", "webauthn"] } // methods the user can use for the pending step
 ```
 - `mfa_required` – the user must pass a second factor (endpoints below).
@@ -133,7 +134,7 @@ The UI shows the same instructions with the domain filled in under *Account → 
 
 `Customer`:
 ```json
-{ "id": 1, "code": "ACME", "name": "ACME s.r.o.", "ico": "12345678", "dic": "CZ12345678",
+{ "id": "0196…01", "code": "ACME", "name": "ACME s.r.o.", "ico": "12345678", "dic": "CZ12345678",
   "address": "Hlavní 1\n110 00 Praha", "contact_person": "Jan Novák", "email": "…", "phone": "…",
   "note": "", "active": true, "device_count": 12, "created_at": "…", "updated_at": "…" }
 ```
@@ -155,9 +156,9 @@ numbers. `CustomerRef`: `{ id, code, name }`.
 
 `Counter`:
 ```json
-{ "id": 1, "name": "global", "reset_yearly": true, "reset_per_customer": true,
+{ "id": "0196…01", "name": "global", "reset_yearly": true, "reset_per_customer": true,
   "values": [ { "year": 2026, "customer": CustomerRef | null, "value": 41 } ],
-  "device_types": [ { "id": 1, "code": "PLC", "name": "…" } ],
+  "device_types": [ { "id": "0196…01", "code": "PLC", "name": "…" } ],
   "created_at": "…" }
 ```
 A counter supplies `{seq}` to the number patterns of device types; types sharing a counter get one
@@ -190,14 +191,14 @@ mermaid diagram, `{{ device_graph() }}` → mermaid source of the device tree.
 
 `DeviceType`:
 ```json
-{ "id": 1, "code": "PLC", "name": "Řídicí jednotka", "description": "",
-  "number_pattern": "A{YYYY}{seq:03}", "counter_id": 3,
-  "counter": { "id": 3, "name": "global", "reset_yearly": false, "reset_per_customer": false },
+{ "id": "0196…01", "code": "PLC", "name": "Řídicí jednotka", "description": "",
+  "number_pattern": "A{YYYY}{seq:03}", "counter_id": "0196…03",
+  "counter": { "id": "0196…03", "name": "global", "reset_yearly": false, "reset_per_customer": false },
   "requires_customer": false,
   "params": [ { "key": "voltage", "label": "Napětí", "type": "number", "required": true,
                 "default": 24, "options": null, "unit": "V", "description": "" } ],
-  "allowed_parent_type_ids": [2, 5],
-  "template_ids": [1, 4], "default_template_id": 1,
+  "allowed_parent_type_ids": ["0196…02", "0196…05"],
+  "template_ids": ["0196…01", "0196…04"], "default_template_id": "0196…01",
   "created_at": "...", "updated_at": "..." }
 ```
 Param `type`: `text | number | integer | bool | date | enum` (`enum` needs `options: [string]`,
@@ -223,9 +224,9 @@ such a type must have a customer.
 
 `Device`:
 ```json
-{ "id": 10, "number": "A2026001", "device_type": { "id": 1, "code": "PLC", "name": "..." },
+{ "id": "0196…10", "number": "A2026001", "device_type": { "id": "0196…01", "code": "PLC", "name": "..." },
   "parent": DeviceRef | null, "description": "...",
-  "customer": CustomerRef | null, "tags": [ { "id": 1, "name": "servis", "color": "#e11d48" } ],
+  "customer": CustomerRef | null, "tags": [ { "id": "0196…01", "name": "servis", "color": "#e11d48" } ],
   "params": { "voltage": 24 },
   "ancestors": [DeviceRef],   // root first, only in detail
   "children": [DeviceRef],    // only in detail
@@ -283,14 +284,14 @@ without a configured bucket the attachment endpoints answer `400`.
 
 `Attachment`:
 ```json
-{ "id": 3, "device_id": 10, "comment_id": 7,   // null = attached to the device itself
-  "user_id": 2, "author": "jan", "file_name": "foto.jpg", "content_type": "image/jpeg",
-  "size": 182044, "sha256": "…", "url": "/api/attachments/3/content", "created_at": "..." }
+{ "id": "0196…03", "device_id": "0196…10", "comment_id": "0196…07",   // null = attached to the device itself
+  "user_id": "0196…02", "author": "jan", "file_name": "foto.jpg", "content_type": "image/jpeg",
+  "size": 182044, "sha256": "…", "url": "/api/attachments/0196…03/content", "created_at": "..." }
 ```
 
 `Comment` (`body` is markdown, `user_id` null for the CLI or a deleted user):
 ```json
-{ "id": 7, "device_id": 10, "user_id": 2, "author": "jan", "body": "**Revize** OK",
+{ "id": "0196…07", "device_id": "0196…10", "user_id": "0196…02", "author": "jan", "body": "**Revize** OK",
   "attachments": [Attachment], "created_at": "...", "updated_at": "..." }
 ```
 

@@ -12,6 +12,7 @@ import { api,
   type ParamType,
   type ParamValue,
   type Template,
+  type Id,
 } from '../api'
 import CustomerPicker from '../components/CustomerPicker.vue'
 import ErrorBox from '../components/ErrorBox.vue'
@@ -43,7 +44,7 @@ const route = useRoute()
 const router = useRouter()
 
 const isNew = computed(() => route.params.id === 'new')
-const id = computed(() => (isNew.value ? null : Number(route.params.id)))
+const id = computed(() => (isNew.value ? null : String(route.params.id)))
 
 const types = ref<DeviceType[]>([])
 const counters = ref<Counter[]>([])
@@ -55,16 +56,16 @@ const name = ref('')
 const description = ref('')
 const pattern = ref('')
 /** 'new' = a new counter named after the type. */
-const counterSel = ref<number | 'new'>('new')
+const counterSel = ref<Id | 'new'>('new')
 const newResetYearly = ref(false)
 const newResetPerCustomer = ref(false)
 const previewCustomer = ref<CustomerRef | null>(null)
 const nextNumber = ref('')
 const nextErr = ref('')
 const rows = ref<Row[]>([])
-const parentIds = ref<number[]>([])
-const templateIds = ref<number[]>([])
-const defaultTemplateId = ref<number | null>(null)
+const parentIds = ref<Id[]>([])
+const templateIds = ref<Id[]>([])
+const defaultTemplateId = ref<Id | null>(null)
 
 const loading = ref(true)
 const loadErr = ref<ApiError | null>(null)
@@ -263,7 +264,7 @@ function rowErr(i: number, f: string): string | undefined {
   return e.fields[`params.${i}.${f}`] ?? e.fields[`params[${i}].${f}`]
 }
 
-function toggleTemplate(tid: number, on: boolean) {
+function toggleTemplate(tid: Id, on: boolean) {
   if (on) {
     if (!templateIds.value.includes(tid)) templateIds.value.push(tid)
     if (defaultTemplateId.value === null) defaultTemplateId.value = tid

@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { TagRef } from '../api'
+import type { TagRef, Id } from '../api'
 import TagChip from './TagChip.vue'
 
-const props = withDefaults(defineProps<{ modelValue: number[]; tags: TagRef[]; disabled?: boolean; title?: string }>(), {
+const props = withDefaults(defineProps<{ modelValue: Id[]; tags: TagRef[]; disabled?: boolean; title?: string }>(), {
   disabled: false,
   title: 'Začněte psát název tagu a vyberte ho ze seznamu (Enter přidá první nabídku); nové tagy se zakládají v sekci Tagy',
 })
-const emit = defineEmits<{ 'update:modelValue': [number[]] }>()
+const emit = defineEmits<{ 'update:modelValue': [Id[]] }>()
 
 const q = ref('')
 const open = ref(false)
@@ -24,7 +24,7 @@ function add(t: TagRef) {
   emit('update:modelValue', [...props.modelValue, t.id])
   q.value = ''
 }
-function remove(id: number) {
+function remove(id: Id) {
   emit(
     'update:modelValue',
     props.modelValue.filter((x) => x !== id),

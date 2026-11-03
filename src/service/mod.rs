@@ -14,6 +14,7 @@ pub mod templates;
 pub mod users;
 
 use sea_orm::DatabaseConnection;
+use uuid::Uuid;
 
 use crate::entity::namespace;
 use crate::storage::Storage;
@@ -26,13 +27,13 @@ pub struct Ctx {
     /// Username recorded in the audit log and `created_by`/`updated_by`.
     pub actor: String,
     /// The acting user, `None` for the CLI.
-    pub user_id: Option<i64>,
+    pub user_id: Option<Uuid>,
     /// Attachment storage, `None` when no bucket is configured.
     pub storage: Option<Storage>,
 }
 
 impl Ctx {
-    pub fn ns_id(&self) -> i64 {
+    pub fn ns_id(&self) -> Uuid {
         self.ns.id
     }
 }

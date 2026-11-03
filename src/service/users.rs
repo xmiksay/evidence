@@ -3,6 +3,7 @@ use sea_orm::{
     TransactionTrait,
 };
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::{Ctx, audit, trimmed};
 use crate::auth::password;
@@ -26,14 +27,14 @@ pub fn role_level(role: &str) -> u8 {
 
 #[derive(Serialize)]
 pub struct IdentityDto {
-    pub idp_id: i64,
+    pub idp_id: Uuid,
     pub idp_slug: String,
     pub subject: String,
 }
 
 #[derive(Serialize)]
 pub struct UserDto {
-    pub id: i64,
+    pub id: Uuid,
     pub username: String,
     pub email: Option<String>,
     pub display_name: String,
@@ -62,7 +63,7 @@ fn yes() -> bool {
     true
 }
 
-pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<user::Model> {
+pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: Uuid) -> AppResult<user::Model> {
     user::Entity::find_by_id(id)
         .filter(user::Column::NamespaceId.eq(ctx.ns_id()))
         .one(db)
@@ -70,7 +71,7 @@ pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<u
         .ok_or_else(|| AppError::not_found("uživatel"))
 }
 
-pub async fn by_username<C: ConnectionTrait>(db: &C, ns_id: i64, username: &str) -> AppResult<Option<user::Model>> {
+pub async fn by_username<C: ConnectionTrait>(db: &C, ns_id: Uuid, username: &str) -> AppResult<Option<user::Model>> {
     Ok(user::Entity::find()
         .filter(user::Column::NamespaceId.eq(ns_id))
         .filter(user::Column::Username.eq(username))
@@ -78,14 +79,14 @@ pub async fn by_username<C: ConnectionTrait>(db: &C, ns_id: i64, username: &str)
         .await?)
 }
 
-pub async fn totp_enabled<C: ConnectionTrait>(db: &C, user_id: i64) -> AppResult<bool> {
+pub async fn totp_enabled<C: ConnectionTrait>(db: &C, user_id: Uuid) -> AppResult<bool> {
     Ok(user_totp::Entity::find_by_id(user_id)
         .one(db)
         .await?
         .is_some_and(|t| t.confirmed))
 }
 
-pub async fn passkey_count<C: ConnectionTrait>(db: &C, user_id: i64) -> AppResult<u64> {
+pub async fn passkey_count<C: ConnectionTrait>(db: &C, user_id: Uuid) -> AppResult<u64> {
     Ok(webauthn_credential::Entity::find()
         .filter(webauthn_credential::Column::UserId.eq(user_id))
         .count(db)
@@ -137,7 +138,7 @@ pub async fn list(ctx: &Ctx) -> AppResult<Vec<UserDto>> {
     Ok(out)
 }
 
-pub async fn get(ctx: &Ctx, id: i64) -> AppResult<UserDto> {
+pub async fn get(ctx: &Ctx, id: Uuid) -> AppResult<UserDto> {
     dto(&ctx.db, find(&ctx.db, ctx, id).await?).await
 }
 
@@ -169,7 +170,7 @@ pub async fn create(ctx: &Ctx, input: UserInput) -> AppResult<UserDto> {
 }
 
 /// Refuses changes that would leave the namespace without an active admin.
-async fn keep_an_admin<C: ConnectionTrait>(db: &C, ctx: &Ctx, user_id: i64) -> AppResult<()> {
+async fn keep_an_admin<C: ConnectionTrait>(db: &C, ctx: &Ctx, user_id: Uuid) -> AppResult<()> {
     let others = user::Entity::find()
         .filter(user::Column::NamespaceId.eq(ctx.ns_id()))
         .filter(user::Column::Role.eq("admin"))
@@ -186,7 +187,7 @@ async fn keep_an_admin<C: ConnectionTrait>(db: &C, ctx: &Ctx, user_id: i64) -> A
     }
 }
 
-pub async fn update(ctx: &Ctx, id: i64, input: UserInput) -> AppResult<UserDto> {
+pub async fn update(ctx: &Ctx, id: Uuid, input: UserInput) -> AppResult<UserDto> {
     check_role(&input.role, "role")?;
     let txn = ctx.db.begin().await?;
     let before = find(&txn, ctx, id).await?;
@@ -220,7 +221,7 @@ pub async fn update(ctx: &Ctx, id: i64, input: UserInput) -> AppResult<UserDto> 
     dto(&ctx.db, m).await
 }
 
-pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
+pub async fn delete(ctx: &Ctx, id: Uuid) -> AppResult<()> {
     let txn = ctx.db.begin().await?;
     let m = find(&txn, ctx, id).await?;
     if m.role == "admin" && m.active {
@@ -232,7 +233,7 @@ pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
     Ok(())
 }
 
-pub async fn reset_mfa(ctx: &Ctx, id: i64) -> AppResult<()> {
+pub async fn reset_mfa(ctx: &Ctx, id: Uuid) -> AppResult<()> {
     let txn = ctx.db.begin().await?;
     find(&txn, ctx, id).await?;
     user_totp::Entity::delete_by_id(id).exec(&txn).await?;
@@ -259,7 +260,7 @@ pub async fn reset_mfa(ctx: &Ctx, id: i64) -> AppResult<()> {
     Ok(())
 }
 
-pub async fn link_identity(ctx: &Ctx, user_id: i64, idp_id: i64, subject: &str) -> AppResult<()> {
+pub async fn link_identity(ctx: &Ctx, user_id: Uuid, idp_id: Uuid, subject: &str) -> AppResult<()> {
     find(&ctx.db, ctx, user_id).await?;
     super::idps::find(&ctx.db, ctx, idp_id).await?;
     user_identity::ActiveModel {

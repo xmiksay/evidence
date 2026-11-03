@@ -7,6 +7,7 @@
 
 use chrono::{Datelike, NaiveDate};
 use sea_orm::{ConnectionTrait, DbBackend, EntityTrait, Statement};
+use uuid::Uuid;
 
 use crate::entity::{counter, counter_value, customer};
 use crate::error::{AppError, AppResult};
@@ -120,14 +121,14 @@ pub fn format(pattern: &str, seq: i64, date: NaiveDate, customer: Option<&str>) 
     Ok(s)
 }
 
-/// Key of the counter value a number is taken from: (year or 0, customer id or 0).
-pub fn period(reset: Reset, date: NaiveDate, customer_id: Option<i64>) -> (i32, i64) {
+/// Key of the counter value a number is taken from: (year or 0, customer id or the nil UUID).
+pub fn period(reset: Reset, date: NaiveDate, customer_id: Option<Uuid>) -> (i32, Uuid) {
     (
         if reset.yearly { date.year() } else { 0 },
         if reset.per_customer {
-            customer_id.unwrap_or(0)
+            customer_id.unwrap_or(Uuid::nil())
         } else {
-            0
+            Uuid::nil()
         },
     )
 }
@@ -244,9 +245,10 @@ mod tests {
 
     #[test]
     fn periods() {
-        assert_eq!(period(NONE, d(), Some(7)), (0, 0));
-        assert_eq!(period(YEAR, d(), Some(7)), (2026, 0));
-        assert_eq!(period(CUST, d(), Some(7)), (0, 7));
-        assert_eq!(period(BOTH, d(), Some(7)), (2026, 7));
+        let c = Uuid::from_u128(7);
+        assert_eq!(period(NONE, d(), Some(c)), (0, Uuid::nil()));
+        assert_eq!(period(YEAR, d(), Some(c)), (2026, Uuid::nil()));
+        assert_eq!(period(CUST, d(), Some(c)), (0, c));
+        assert_eq!(period(BOTH, d(), Some(c)), (2026, c));
     }
 }

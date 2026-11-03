@@ -9,6 +9,7 @@ use axum::response::{IntoResponse, Response};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
 use crate::api::Ns;
 use crate::error::{AppError, AppResult};
@@ -409,7 +410,7 @@ struct TagArgs {
     color: Option<String>,
 }
 
-async fn type_id(ns: &Ns, code: &str) -> AppResult<i64> {
+async fn type_id(ns: &Ns, code: &str) -> AppResult<Uuid> {
     device_types::list(&ns.ctx)
         .await?
         .into_iter()
@@ -418,11 +419,11 @@ async fn type_id(ns: &Ns, code: &str) -> AppResult<i64> {
         .ok_or_else(|| AppError::NotFound(format!("typ {code} nenalezen")))
 }
 
-async fn device_id(ns: &Ns, number: &str) -> AppResult<i64> {
+async fn device_id(ns: &Ns, number: &str) -> AppResult<Uuid> {
     Ok(devices::find_by_number(&ns.ctx, number).await?.id)
 }
 
-async fn tag_ids(ns: &Ns, names: &[String]) -> AppResult<Vec<i64>> {
+async fn tag_ids(ns: &Ns, names: &[String]) -> AppResult<Vec<Uuid>> {
     let mut out = Vec::with_capacity(names.len());
     for n in names {
         out.push(tags::find_by_name(&ns.ctx, n).await?.id);
@@ -430,7 +431,7 @@ async fn tag_ids(ns: &Ns, names: &[String]) -> AppResult<Vec<i64>> {
     Ok(out)
 }
 
-async fn customer_id(ns: &Ns, code: Option<&str>) -> AppResult<Option<i64>> {
+async fn customer_id(ns: &Ns, code: Option<&str>) -> AppResult<Option<Uuid>> {
     match code {
         Some(c) => Ok(Some(customers::find_by_code(&ns.ctx, c).await?.id)),
         None => Ok(None),
@@ -572,7 +573,7 @@ async fn call(ns: &Ns, name: &str, a: Value) -> AppResult<Value> {
         }
         "list_device_types" => {
             let types = device_types::list(ctx).await?;
-            let code_of = |id: i64| types.iter().find(|t| t.id == id).map(|t| t.code.clone());
+            let code_of = |id: Uuid| types.iter().find(|t| t.id == id).map(|t| t.code.clone());
             let mut out: Vec<Value> = Vec::with_capacity(types.len());
             for t in &types {
                 let next = device_types::next_number(ctx, t.id, None).await?;

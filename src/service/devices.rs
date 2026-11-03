@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use uuid::Uuid;
 
 use sea_orm::sea_query::Expr;
 use sea_orm::{
@@ -20,14 +21,14 @@ const MAX_TREE: usize = 2000;
 
 #[derive(Clone, Serialize)]
 pub struct TypeRef {
-    pub id: i64,
+    pub id: Uuid,
     pub code: String,
     pub name: String,
 }
 
 #[derive(Clone, Serialize)]
 pub struct DeviceRef {
-    pub id: i64,
+    pub id: Uuid,
     pub number: String,
     pub description: String,
     pub device_type: TypeRef,
@@ -35,7 +36,7 @@ pub struct DeviceRef {
 
 #[derive(Clone, Serialize)]
 pub struct DeviceDto {
-    pub id: i64,
+    pub id: Uuid,
     pub number: String,
     pub device_type: TypeRef,
     pub parent: Option<DeviceRef>,
@@ -55,13 +56,13 @@ pub struct DeviceDto {
 
 #[derive(Deserialize)]
 pub struct CreateInput {
-    pub device_type_id: i64,
-    pub parent_id: Option<i64>,
+    pub device_type_id: Uuid,
+    pub parent_id: Option<Uuid>,
     /// Missing = the parent's customer, `null` = no customer.
     #[serde(default, deserialize_with = "present")]
-    pub customer_id: Option<Option<i64>>,
+    pub customer_id: Option<Option<Uuid>>,
     #[serde(default)]
-    pub tag_ids: Vec<i64>,
+    pub tag_ids: Vec<Uuid>,
     #[serde(default)]
     pub description: String,
     #[serde(default)]
@@ -75,10 +76,10 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Resul
 
 #[derive(Deserialize)]
 pub struct UpdateInput {
-    pub parent_id: Option<i64>,
-    pub customer_id: Option<i64>,
+    pub parent_id: Option<Uuid>,
+    pub customer_id: Option<Uuid>,
     /// Missing = keep the current tags.
-    pub tag_ids: Option<Vec<i64>>,
+    pub tag_ids: Option<Vec<Uuid>>,
     #[serde(default)]
     pub description: String,
     #[serde(default)]
@@ -88,10 +89,10 @@ pub struct UpdateInput {
 #[derive(Default, Deserialize)]
 pub struct ListQuery {
     pub q: Option<String>,
-    pub type_id: Option<i64>,
-    pub parent_id: Option<i64>,
-    pub customer_id: Option<i64>,
-    pub tag_id: Option<i64>,
+    pub type_id: Option<Uuid>,
+    pub parent_id: Option<Uuid>,
+    pub customer_id: Option<Uuid>,
+    pub tag_id: Option<Uuid>,
     pub root: Option<bool>,
     pub page: Option<u64>,
     pub per_page: Option<u64>,
@@ -104,7 +105,7 @@ pub struct Page<T> {
 }
 
 /// Caches type lookups while building DTOs.
-struct Types(HashMap<i64, TypeRef>);
+struct Types(HashMap<Uuid, TypeRef>);
 
 impl Types {
     async fn load<C: ConnectionTrait>(db: &C, ctx: &Ctx) -> AppResult<Self> {
@@ -128,7 +129,7 @@ impl Types {
         ))
     }
 
-    fn get(&self, id: i64) -> TypeRef {
+    fn get(&self, id: Uuid) -> TypeRef {
         self.0.get(&id).cloned().unwrap_or(TypeRef {
             id,
             code: "?".into(),
@@ -158,7 +159,7 @@ fn text_search(text: &str) -> Condition {
         .add(Expr::col(device::Column::Description).ilike(pat))
 }
 
-pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<device::Model> {
+pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: Uuid) -> AppResult<device::Model> {
     device::Entity::find_by_id(id)
         .filter(device::Column::NamespaceId.eq(ctx.ns_id()))
         .one(db)
@@ -168,13 +169,13 @@ pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<d
 
 /// Customers and tags of a batch of devices.
 struct Extras {
-    customers: HashMap<i64, CustomerRef>,
-    tags: HashMap<i64, Vec<TagRef>>,
+    customers: HashMap<Uuid, CustomerRef>,
+    tags: HashMap<Uuid, Vec<TagRef>>,
 }
 
 impl Extras {
     async fn load<C: ConnectionTrait>(db: &C, devices: &[device::Model]) -> AppResult<Self> {
-        let ids: Vec<i64> = devices.iter().map(|d| d.id).collect();
+        let ids: Vec<Uuid> = devices.iter().map(|d| d.id).collect();
         Ok(Self {
             customers: customers::refs(db, devices.iter().filter_map(|d| d.customer_id)).await?,
             tags: tags::of_devices(db, &ids).await?,
@@ -231,7 +232,7 @@ async fn dto<C: ConnectionTrait>(
 }
 
 /// Ancestors of a device, root first.
-pub async fn ancestors<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<Vec<device::Model>> {
+pub async fn ancestors<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: Uuid) -> AppResult<Vec<device::Model>> {
     let ids = query_ids(
         db,
         "WITH RECURSIVE up(id, parent_id, depth) AS (
@@ -248,7 +249,7 @@ pub async fn ancestors<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppRes
 }
 
 /// All descendants (not including the device itself).
-pub async fn descendant_ids<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<Vec<i64>> {
+pub async fn descendant_ids<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: Uuid) -> AppResult<Vec<Uuid>> {
     query_ids(
         db,
         "WITH RECURSIVE down(id, depth) AS (
@@ -263,7 +264,7 @@ pub async fn descendant_ids<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> A
     .await
 }
 
-async fn query_ids<C: ConnectionTrait>(db: &C, sql: &str, id: i64, ns: i64) -> AppResult<Vec<i64>> {
+async fn query_ids<C: ConnectionTrait>(db: &C, sql: &str, id: Uuid, ns: Uuid) -> AppResult<Vec<Uuid>> {
     let rows = db
         .query_all_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
@@ -272,15 +273,15 @@ async fn query_ids<C: ConnectionTrait>(db: &C, sql: &str, id: i64, ns: i64) -> A
         ))
         .await?;
     rows.iter()
-        .map(|r| r.try_get::<i64>("", "id").map_err(Into::into))
+        .map(|r| r.try_get::<Uuid>("", "id").map_err(Into::into))
         .collect()
 }
 
-async fn load_ordered<C: ConnectionTrait>(db: &C, ids: &[i64]) -> AppResult<Vec<device::Model>> {
+async fn load_ordered<C: ConnectionTrait>(db: &C, ids: &[Uuid]) -> AppResult<Vec<device::Model>> {
     if ids.is_empty() {
         return Ok(vec![]);
     }
-    let mut by_id: HashMap<i64, device::Model> = device::Entity::find()
+    let mut by_id: HashMap<Uuid, device::Model> = device::Entity::find()
         .filter(device::Column::Id.is_in(ids.iter().copied()))
         .all(db)
         .await?
@@ -354,7 +355,7 @@ pub async fn list_all(ctx: &Ctx, q: &ListQuery, limit: u64) -> AppResult<Vec<Dev
     Ok(items)
 }
 
-pub async fn get(ctx: &Ctx, id: i64) -> AppResult<DeviceDto> {
+pub async fn get(ctx: &Ctx, id: Uuid) -> AppResult<DeviceDto> {
     let d = find(&ctx.db, ctx, id).await?;
     let types = Types::load(&ctx.db, ctx).await?;
     let extras = Extras::load(&ctx.db, std::slice::from_ref(&d)).await?;
@@ -366,9 +367,9 @@ pub async fn get(ctx: &Ctx, id: i64) -> AppResult<DeviceDto> {
 async fn check_parent<C: ConnectionTrait>(
     db: &C,
     ctx: &Ctx,
-    type_id: i64,
-    device_id: Option<i64>,
-    parent_id: i64,
+    type_id: Uuid,
+    device_id: Option<Uuid>,
+    parent_id: Uuid,
 ) -> AppResult<()> {
     let parent = find(db, ctx, parent_id)
         .await
@@ -450,7 +451,7 @@ pub async fn create(ctx: &Ctx, input: CreateInput) -> AppResult<DeviceDto> {
     get(ctx, m.id).await
 }
 
-pub async fn update(ctx: &Ctx, id: i64, input: UpdateInput) -> AppResult<DeviceDto> {
+pub async fn update(ctx: &Ctx, id: Uuid, input: UpdateInput) -> AppResult<DeviceDto> {
     let txn = ctx.db.begin().await?;
     let before = find(&txn, ctx, id).await?;
     let dtype = device_types::find(&txn, ctx, before.device_type_id).await?;
@@ -500,7 +501,7 @@ pub async fn update(ctx: &Ctx, id: i64, input: UpdateInput) -> AppResult<DeviceD
     get(ctx, id).await
 }
 
-pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
+pub async fn delete(ctx: &Ctx, id: Uuid) -> AppResult<()> {
     let txn = ctx.db.begin().await?;
     let m = find(&txn, ctx, id).await?;
     let children = device::Entity::find()
@@ -525,7 +526,7 @@ pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
 /// Audit snapshot: the row plus its tag ids.
 async fn snapshot<C: ConnectionTrait>(db: &C, d: &device::Model) -> AppResult<Option<Value>> {
     let mut v = audit::snapshot(d);
-    let mut tag_ids: Vec<i64> = tags::of_devices(db, &[d.id])
+    let mut tag_ids: Vec<Uuid> = tags::of_devices(db, &[d.id])
         .await?
         .remove(&d.id)
         .unwrap_or_default()
@@ -551,8 +552,8 @@ async fn numbered_by_customer<C: ConnectionTrait>(db: &C, t: &device_type::Model
 /// whose subtree is excluded).
 pub async fn parent_candidates(
     ctx: &Ctx,
-    type_id: i64,
-    device_id: Option<i64>,
+    type_id: Uuid,
+    device_id: Option<Uuid>,
     q: Option<&str>,
 ) -> AppResult<Vec<DeviceRef>> {
     device_types::find(&ctx.db, ctx, type_id).await?;
@@ -591,7 +592,7 @@ pub enum GraphScope {
 }
 
 /// Mermaid flowchart source of the device's tree, the device itself highlighted.
-pub async fn graph_mermaid(ctx: &Ctx, id: i64, scope: GraphScope) -> AppResult<String> {
+pub async fn graph_mermaid(ctx: &Ctx, id: Uuid, scope: GraphScope) -> AppResult<String> {
     let db = &ctx.db;
     let anc = ancestors(db, ctx, id).await?;
     let me = find(db, ctx, id).await?;
@@ -618,8 +619,8 @@ fn mermaid_label(s: &str) -> String {
         .collect()
 }
 
-fn mermaid_tree(nodes: &[device::Model], types: &Types, current: i64) -> String {
-    let ids: std::collections::HashSet<i64> = nodes.iter().map(|n| n.id).collect();
+fn mermaid_tree(nodes: &[device::Model], types: &Types, current: Uuid) -> String {
+    let ids: std::collections::HashSet<Uuid> = nodes.iter().map(|n| n.id).collect();
     let mut out = String::from("flowchart TD\n");
     for n in nodes {
         let t = types.get(n.device_type_id);
@@ -628,15 +629,15 @@ fn mermaid_tree(nodes: &[device::Model], types: &Types, current: i64) -> String 
             let short: String = n.description.chars().take(40).collect();
             label.push_str(&format!("<br/>{}", mermaid_label(&short)));
         }
-        out.push_str(&format!("    d{}[\"{}\"]\n", n.id, label));
+        out.push_str(&format!("    d{}[\"{}\"]\n", n.id.simple(), label));
     }
     for n in nodes {
         if let Some(p) = n.parent_id.filter(|p| ids.contains(p)) {
-            out.push_str(&format!("    d{p} --> d{}\n", n.id));
+            out.push_str(&format!("    d{} --> d{}\n", p.simple(), n.id.simple()));
         }
     }
     out.push_str("    classDef current fill:#ffe08a,stroke:#b8860b,stroke-width:2px\n");
-    out.push_str(&format!("    class d{current} current\n"));
+    out.push_str(&format!("    class d{} current\n", current.simple()));
     out
 }
 

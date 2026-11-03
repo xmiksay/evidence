@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use uuid::Uuid;
 
 use sea_orm::sea_query::Expr;
 use sea_orm::{
@@ -13,7 +14,7 @@ use crate::error::{AppError, AppResult};
 
 #[derive(Clone, Serialize)]
 pub struct CustomerRef {
-    pub id: i64,
+    pub id: Uuid,
     pub code: String,
     pub name: String,
 }
@@ -30,7 +31,7 @@ impl From<&customer::Model> for CustomerRef {
 
 #[derive(Serialize)]
 pub struct CustomerDto {
-    pub id: i64,
+    pub id: Uuid,
     pub code: String,
     pub name: String,
     pub ico: Option<String>,
@@ -86,7 +87,7 @@ fn check_code(code: &str) -> AppResult<String> {
     }
 }
 
-pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<customer::Model> {
+pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: Uuid) -> AppResult<customer::Model> {
     customer::Entity::find_by_id(id)
         .filter(customer::Column::NamespaceId.eq(ctx.ns_id()))
         .one(db)
@@ -106,9 +107,9 @@ pub async fn find_by_code(ctx: &Ctx, code: &str) -> AppResult<customer::Model> {
 /// References of the given customers by id.
 pub async fn refs<C: ConnectionTrait>(
     db: &C,
-    ids: impl IntoIterator<Item = i64>,
-) -> AppResult<HashMap<i64, CustomerRef>> {
-    let ids: Vec<i64> = ids.into_iter().collect();
+    ids: impl IntoIterator<Item = Uuid>,
+) -> AppResult<HashMap<Uuid, CustomerRef>> {
+    let ids: Vec<Uuid> = ids.into_iter().collect();
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
@@ -145,7 +146,7 @@ async fn dto<C: ConnectionTrait>(db: &C, c: customer::Model) -> AppResult<Custom
 }
 
 /// Full customer as seen by label templates.
-pub async fn get_model(ctx: &Ctx, id: i64) -> AppResult<CustomerDto> {
+pub async fn get_model(ctx: &Ctx, id: Uuid) -> AppResult<CustomerDto> {
     dto(&ctx.db, find(&ctx.db, ctx, id).await?).await
 }
 
@@ -175,7 +176,7 @@ pub async fn list(ctx: &Ctx, q: ListQuery) -> AppResult<Vec<CustomerDto>> {
     Ok(out)
 }
 
-pub async fn get(ctx: &Ctx, id: i64) -> AppResult<CustomerDto> {
+pub async fn get(ctx: &Ctx, id: Uuid) -> AppResult<CustomerDto> {
     get_model(ctx, id).await
 }
 
@@ -206,7 +207,7 @@ pub async fn create(ctx: &Ctx, input: CustomerInput) -> AppResult<CustomerDto> {
     dto(&ctx.db, m).await
 }
 
-pub async fn update(ctx: &Ctx, id: i64, input: CustomerInput) -> AppResult<CustomerDto> {
+pub async fn update(ctx: &Ctx, id: Uuid, input: CustomerInput) -> AppResult<CustomerDto> {
     let before = find(&ctx.db, ctx, id).await?;
     let mut am: customer::ActiveModel = before.clone().into();
     apply(&mut am, input)?;
@@ -224,7 +225,7 @@ pub async fn update(ctx: &Ctx, id: i64, input: CustomerInput) -> AppResult<Custo
     dto(&ctx.db, m).await
 }
 
-pub async fn delete(ctx: &Ctx, id: i64) -> AppResult<()> {
+pub async fn delete(ctx: &Ctx, id: Uuid) -> AppResult<()> {
     let m = find(&ctx.db, ctx, id).await?;
     let used = device::Entity::find()
         .filter(device::Column::CustomerId.eq(id))

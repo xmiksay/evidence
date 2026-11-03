@@ -5,11 +5,11 @@ use serde::{Deserialize, Serialize};
 #[sea_orm(table_name = "counter_values")]
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
-    pub counter_id: i64,
+    pub counter_id: Uuid,
     #[sea_orm(primary_key, auto_increment = false)]
     pub year: i32,
     #[sea_orm(primary_key, auto_increment = false)]
-    pub customer_id: i64,
+    pub customer_id: Uuid,
     pub value: i64,
 }
 

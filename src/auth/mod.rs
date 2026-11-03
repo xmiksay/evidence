@@ -10,6 +10,7 @@ pub mod totp;
 pub mod webauthn;
 
 use sea_orm::ConnectionTrait;
+use uuid::Uuid;
 
 use crate::entity::user;
 use crate::error::AppResult;
@@ -22,7 +23,7 @@ pub const STATE_MFA_SETUP_REQUIRED: &str = "mfa_setup_required";
 pub const BACKEND_LOCAL: &str = "local";
 
 /// MFA methods the user has enrolled.
-pub async fn mfa_methods<C: ConnectionTrait>(db: &C, user_id: i64) -> AppResult<Vec<&'static str>> {
+pub async fn mfa_methods<C: ConnectionTrait>(db: &C, user_id: Uuid) -> AppResult<Vec<&'static str>> {
     let mut m = Vec::new();
     if users::totp_enabled(db, user_id).await? {
         m.push("totp");

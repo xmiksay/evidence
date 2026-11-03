@@ -2,6 +2,7 @@
 //! deletes their own comments, an admin (or the CLI) any comment.
 
 use std::collections::HashMap;
+use uuid::Uuid;
 
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set, TransactionTrait,
@@ -18,10 +19,10 @@ const MAX_BODY: usize = 20_000;
 
 #[derive(Serialize)]
 pub struct CommentDto {
-    pub id: i64,
-    pub device_id: i64,
+    pub id: Uuid,
+    pub device_id: Uuid,
     /// Author, `null` for the CLI or a deleted user.
-    pub user_id: Option<i64>,
+    pub user_id: Option<Uuid>,
     pub author: String,
     /// Markdown.
     pub body: String,
@@ -60,7 +61,7 @@ fn check_body(body: &str) -> AppResult<String> {
 }
 
 /// The author or a moderator (admin, CLI) may change a comment or an attachment.
-pub fn check_owner(ctx: &Ctx, owner: Option<i64>, moderator: bool) -> AppResult<()> {
+pub fn check_owner(ctx: &Ctx, owner: Option<Uuid>, moderator: bool) -> AppResult<()> {
     if moderator || (owner.is_some() && owner == ctx.user_id) {
         Ok(())
     } else {
@@ -70,7 +71,7 @@ pub fn check_owner(ctx: &Ctx, owner: Option<i64>, moderator: bool) -> AppResult<
     }
 }
 
-pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<comment::Model> {
+pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: Uuid) -> AppResult<comment::Model> {
     comment::Entity::find_by_id(id)
         .filter(comment::Column::NamespaceId.eq(ctx.ns_id()))
         .one(db)
@@ -79,7 +80,7 @@ pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<c
 }
 
 /// Comments of a device, oldest first, each with its attachments.
-pub async fn list(ctx: &Ctx, device_id: i64) -> AppResult<Vec<CommentDto>> {
+pub async fn list(ctx: &Ctx, device_id: Uuid) -> AppResult<Vec<CommentDto>> {
     devices::find(&ctx.db, ctx, device_id).await?;
     let rows = comment::Entity::find()
         .filter(comment::Column::DeviceId.eq(device_id))
@@ -87,7 +88,7 @@ pub async fn list(ctx: &Ctx, device_id: i64) -> AppResult<Vec<CommentDto>> {
         .order_by_asc(comment::Column::Id)
         .all(&ctx.db)
         .await?;
-    let mut by_comment: HashMap<i64, Vec<AttachmentDto>> = HashMap::new();
+    let mut by_comment: HashMap<Uuid, Vec<AttachmentDto>> = HashMap::new();
     for a in attachments::list(ctx, device_id).await? {
         if let Some(c) = a.comment_id {
             by_comment.entry(c).or_default().push(a);
@@ -102,13 +103,13 @@ pub async fn list(ctx: &Ctx, device_id: i64) -> AppResult<Vec<CommentDto>> {
         .collect())
 }
 
-pub async fn get(ctx: &Ctx, id: i64) -> AppResult<CommentDto> {
+pub async fn get(ctx: &Ctx, id: Uuid) -> AppResult<CommentDto> {
     let c = find(&ctx.db, ctx, id).await?;
     let a = attachments::of_comment(ctx, c.id).await?;
     Ok(dto(c, a))
 }
 
-pub async fn create(ctx: &Ctx, device_id: i64, input: CommentInput) -> AppResult<CommentDto> {
+pub async fn create(ctx: &Ctx, device_id: Uuid, input: CommentInput) -> AppResult<CommentDto> {
     devices::find(&ctx.db, ctx, device_id).await?;
     let now = chrono::Utc::now();
     let m = comment::ActiveModel {
@@ -127,7 +128,7 @@ pub async fn create(ctx: &Ctx, device_id: i64, input: CommentInput) -> AppResult
     Ok(dto(m, vec![]))
 }
 
-pub async fn update(ctx: &Ctx, id: i64, input: CommentInput, moderator: bool) -> AppResult<CommentDto> {
+pub async fn update(ctx: &Ctx, id: Uuid, input: CommentInput, moderator: bool) -> AppResult<CommentDto> {
     let before = find(&ctx.db, ctx, id).await?;
     check_owner(ctx, before.user_id, moderator)?;
     let mut am: comment::ActiveModel = before.clone().into();
@@ -148,7 +149,7 @@ pub async fn update(ctx: &Ctx, id: i64, input: CommentInput, moderator: bool) ->
 }
 
 /// Deletes the comment together with its attachments.
-pub async fn delete(ctx: &Ctx, id: i64, moderator: bool) -> AppResult<()> {
+pub async fn delete(ctx: &Ctx, id: Uuid, moderator: bool) -> AppResult<()> {
     let txn = ctx.db.begin().await?;
     let m = find(&txn, ctx, id).await?;
     check_owner(ctx, m.user_id, moderator)?;

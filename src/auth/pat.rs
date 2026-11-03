@@ -3,6 +3,7 @@
 
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::session::{hash_token, random_token};
 use crate::entity::{api_token, namespace, user};
@@ -14,13 +15,13 @@ pub const SCOPE_WRITE: &str = "write";
 
 #[derive(Serialize)]
 pub struct UserRef {
-    pub id: i64,
+    pub id: Uuid,
     pub username: String,
 }
 
 #[derive(Serialize)]
 pub struct TokenDto {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
     pub scope: String,
     pub prefix: String,
@@ -93,7 +94,7 @@ pub async fn create<C: ConnectionTrait>(db: &C, u: &user::Model, input: CreateIn
     })
 }
 
-pub async fn list_for_user<C: ConnectionTrait>(db: &C, user_id: i64) -> AppResult<Vec<TokenDto>> {
+pub async fn list_for_user<C: ConnectionTrait>(db: &C, user_id: Uuid) -> AppResult<Vec<TokenDto>> {
     Ok(api_token::Entity::find()
         .filter(api_token::Column::UserId.eq(user_id))
         .order_by_desc(api_token::Column::Id)
@@ -104,13 +105,13 @@ pub async fn list_for_user<C: ConnectionTrait>(db: &C, user_id: i64) -> AppResul
         .collect())
 }
 
-pub async fn list_for_namespace<C: ConnectionTrait>(db: &C, ns_id: i64) -> AppResult<Vec<TokenDto>> {
+pub async fn list_for_namespace<C: ConnectionTrait>(db: &C, ns_id: Uuid) -> AppResult<Vec<TokenDto>> {
     let rows = api_token::Entity::find()
         .filter(api_token::Column::NamespaceId.eq(ns_id))
         .order_by_desc(api_token::Column::Id)
         .all(db)
         .await?;
-    let users: std::collections::HashMap<i64, String> = user::Entity::find()
+    let users: std::collections::HashMap<Uuid, String> = user::Entity::find()
         .filter(user::Column::NamespaceId.eq(ns_id))
         .all(db)
         .await?
@@ -133,7 +134,7 @@ pub async fn list_for_namespace<C: ConnectionTrait>(db: &C, ns_id: i64) -> AppRe
 }
 
 /// Revokes a token of the user (`user_id`) or any token of the namespace (`user_id = None`).
-pub async fn revoke<C: ConnectionTrait>(db: &C, ns_id: i64, user_id: Option<i64>, id: i64) -> AppResult<()> {
+pub async fn revoke<C: ConnectionTrait>(db: &C, ns_id: Uuid, user_id: Option<Uuid>, id: Uuid) -> AppResult<()> {
     let mut q = api_token::Entity::delete_many()
         .filter(api_token::Column::Id.eq(id))
         .filter(api_token::Column::NamespaceId.eq(ns_id));

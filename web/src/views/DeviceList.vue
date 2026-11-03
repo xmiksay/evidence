@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, toApiError, type ApiError, type Customer, type Device, type DeviceType, type Download, type LabelTarget, type Tag, type Template } from '../api'
+import { api, toApiError, type ApiError, type Customer, type Device, type DeviceType, type Download, type LabelTarget, type Tag, type Template, type Id } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import TagChip from '../components/TagChip.vue'
 import { isEditor } from '../session'
@@ -21,14 +21,14 @@ const loading = ref(false)
 const err = ref<ApiError | null>(null)
 
 const q = ref(String(route.query.q ?? ''))
-const typeId = ref<number | null>(route.query.type_id ? Number(route.query.type_id) : null)
-const customerId = ref<number | null>(route.query.customer_id ? Number(route.query.customer_id) : null)
-const tagId = ref<number | null>(route.query.tag_id ? Number(route.query.tag_id) : null)
+const typeId = ref<Id | null>(route.query.type_id ? String(route.query.type_id) : null)
+const customerId = ref<Id | null>(route.query.customer_id ? String(route.query.customer_id) : null)
+const tagId = ref<Id | null>(route.query.tag_id ? String(route.query.tag_id) : null)
 const rootOnly = ref(route.query.root === 'true')
 const page = ref(Math.max(1, Number(route.query.page ?? 1) || 1))
 
-const selected = ref<Map<number, Device>>(new Map())
-const printTemplate = ref<number | null>(null)
+const selected = ref<Map<Id, Device>>(new Map())
+const printTemplate = ref<Id | null>(null)
 const printing = ref(false)
 const exporting = ref<string | null>(null)
 

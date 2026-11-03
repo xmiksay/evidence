@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { api, toApiError, type ApiError, type Tag } from '../api'
+import { api, toApiError, type ApiError, type Tag, type Id } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import FieldError from '../components/FieldError.vue'
 import TagChip from '../components/TagChip.vue'
@@ -15,7 +15,7 @@ const err = ref<ApiError | null>(null)
 
 const form = reactive({
   open: false,
-  id: null as number | null,
+  id: null as Id | null,
   name: '',
   color: PALETTE[5]!,
   busy: false,
@@ -121,7 +121,7 @@ async function remove(t: Tag) {
       </div>
       <div class="field">
         <span class="label">Náhled</span>
-        <div><TagChip :tag="{ id: 0, name: form.name || 'tag', color: form.color }" /></div>
+        <div><TagChip :tag="{ id: '', name: form.name || 'tag', color: form.color }" /></div>
       </div>
     </div>
     <div class="form-actions">

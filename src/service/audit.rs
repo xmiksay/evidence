@@ -1,6 +1,7 @@
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set};
 use serde::Serialize;
 use serde_json::Value;
+use uuid::Uuid;
 
 use super::Ctx;
 use crate::entity::audit_log;
@@ -10,7 +11,7 @@ pub async fn record<C: ConnectionTrait>(
     db: &C,
     ctx: &Ctx,
     entity: &str,
-    entity_id: i64,
+    entity_id: Uuid,
     action: &str,
     before: Option<Value>,
     after: Option<Value>,
@@ -37,9 +38,9 @@ pub fn snapshot<T: Serialize>(v: &T) -> Option<Value> {
 
 #[derive(Serialize)]
 pub struct AuditEntry {
-    pub id: i64,
+    pub id: Uuid,
     pub entity: String,
-    pub entity_id: i64,
+    pub entity_id: Uuid,
     pub action: String,
     pub actor: String,
     pub before: Option<Value>,
@@ -62,7 +63,7 @@ impl From<audit_log::Model> for AuditEntry {
     }
 }
 
-pub async fn list(ctx: &Ctx, entity: Option<&str>, entity_id: Option<i64>, limit: u64) -> AppResult<Vec<AuditEntry>> {
+pub async fn list(ctx: &Ctx, entity: Option<&str>, entity_id: Option<Uuid>, limit: u64) -> AppResult<Vec<AuditEntry>> {
     let mut q = audit_log::Entity::find().filter(audit_log::Column::NamespaceId.eq(ctx.ns_id()));
     if let Some(e) = entity {
         q = q.filter(audit_log::Column::Entity.eq(e));

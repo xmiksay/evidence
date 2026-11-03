@@ -9,6 +9,7 @@ use sea_orm::{
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
 use super::comments::{self, check_owner};
 use super::{Ctx, audit, devices};
@@ -18,11 +19,11 @@ use crate::storage::Storage;
 
 #[derive(Clone, Serialize)]
 pub struct AttachmentDto {
-    pub id: i64,
-    pub device_id: i64,
+    pub id: Uuid,
+    pub device_id: Uuid,
     /// The comment the file belongs to, `null` = attached to the device itself.
-    pub comment_id: Option<i64>,
-    pub user_id: Option<i64>,
+    pub comment_id: Option<Uuid>,
+    pub user_id: Option<Uuid>,
     pub author: String,
     pub file_name: String,
     pub content_type: String,
@@ -65,7 +66,7 @@ pub fn storage(ctx: &Ctx) -> AppResult<&Storage> {
         .ok_or_else(|| AppError::BadRequest("úložiště příloh není nakonfigurováno (EVIDENCE_S3_BUCKET)".into()))
 }
 
-pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<attachment::Model> {
+pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: Uuid) -> AppResult<attachment::Model> {
     attachment::Entity::find_by_id(id)
         .filter(attachment::Column::NamespaceId.eq(ctx.ns_id()))
         .one(db)
@@ -74,7 +75,7 @@ pub async fn find<C: ConnectionTrait>(db: &C, ctx: &Ctx, id: i64) -> AppResult<a
 }
 
 /// All attachments of a device (also those of its comments), oldest first.
-pub async fn list(ctx: &Ctx, device_id: i64) -> AppResult<Vec<AttachmentDto>> {
+pub async fn list(ctx: &Ctx, device_id: Uuid) -> AppResult<Vec<AttachmentDto>> {
     devices::find(&ctx.db, ctx, device_id).await?;
     let rows = attachment::Entity::find()
         .filter(attachment::Column::DeviceId.eq(device_id))
@@ -85,7 +86,7 @@ pub async fn list(ctx: &Ctx, device_id: i64) -> AppResult<Vec<AttachmentDto>> {
     Ok(rows.into_iter().map(Into::into).collect())
 }
 
-pub async fn of_comment(ctx: &Ctx, comment_id: i64) -> AppResult<Vec<AttachmentDto>> {
+pub async fn of_comment(ctx: &Ctx, comment_id: Uuid) -> AppResult<Vec<AttachmentDto>> {
     let rows = attachment::Entity::find()
         .filter(attachment::Column::NamespaceId.eq(ctx.ns_id()))
         .filter(attachment::Column::CommentId.eq(comment_id))
@@ -95,7 +96,7 @@ pub async fn of_comment(ctx: &Ctx, comment_id: i64) -> AppResult<Vec<AttachmentD
     Ok(rows.into_iter().map(Into::into).collect())
 }
 
-pub async fn get(ctx: &Ctx, id: i64) -> AppResult<AttachmentDto> {
+pub async fn get(ctx: &Ctx, id: Uuid) -> AppResult<AttachmentDto> {
     Ok(find(&ctx.db, ctx, id).await?.into())
 }
 
@@ -133,8 +134,8 @@ fn content_type(given: Option<&str>, file_name: &str) -> String {
 /// a comment or a moderator may add files to it).
 pub async fn upload(
     ctx: &Ctx,
-    device_id: i64,
-    comment_id: Option<i64>,
+    device_id: Uuid,
+    comment_id: Option<Uuid>,
     files: Vec<Upload>,
     moderator: bool,
 ) -> AppResult<Vec<AttachmentDto>> {
@@ -197,14 +198,14 @@ pub async fn upload(
 /// Metadata and the byte stream of an attachment.
 pub async fn download(
     ctx: &Ctx,
-    id: i64,
+    id: Uuid,
 ) -> AppResult<(attachment::Model, BoxStream<'static, object_store::Result<Bytes>>)> {
     let m = find(&ctx.db, ctx, id).await?;
     let stream = storage(ctx)?.get(&m.storage_key).await?;
     Ok((m, stream))
 }
 
-pub async fn delete(ctx: &Ctx, id: i64, moderator: bool) -> AppResult<()> {
+pub async fn delete(ctx: &Ctx, id: Uuid, moderator: bool) -> AppResult<()> {
     let m = find(&ctx.db, ctx, id).await?;
     check_owner(ctx, m.user_id, moderator)?;
     let txn = ctx.db.begin().await?;
@@ -215,9 +216,9 @@ pub async fn delete(ctx: &Ctx, id: i64, moderator: bool) -> AppResult<()> {
 }
 
 pub enum Scope {
-    Attachment(i64),
-    Comment(i64),
-    Device(i64),
+    Attachment(Uuid),
+    Comment(Uuid),
+    Device(Uuid),
 }
 
 /// Deletes attachment rows (with audit records) and returns their storage keys; remove the

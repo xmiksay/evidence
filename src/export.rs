@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::{Arc, OnceLock};
+use uuid::Uuid;
 
 use mdcast_client::{AssetBundle, Client, request};
 use resvg::{tiny_skia, usvg};
@@ -25,7 +26,7 @@ pub const MAX_CSV_ROWS: u64 = 50_000;
 ///
 /// Parameter columns follow the schemas of the exported types (`types` in schema order),
 /// a key shared by several types is one column.
-pub fn devices_csv(devices: &[DeviceDto], types: &[(i64, Vec<ParamDef>)], excel: bool) -> AppResult<Vec<u8>> {
+pub fn devices_csv(devices: &[DeviceDto], types: &[(Uuid, Vec<ParamDef>)], excel: bool) -> AppResult<Vec<u8>> {
     let mut keys: Vec<String> = Vec::new();
     for (type_id, defs) in types {
         if !devices.iter().any(|d| d.device_type.id == *type_id) {
@@ -349,10 +350,10 @@ mod tests {
     #[test]
     fn csv_has_param_columns() {
         let d: DeviceDto = DeviceDto {
-            id: 1,
+            id: Uuid::from_u128(1),
             number: "A001".into(),
             device_type: crate::service::devices::TypeRef {
-                id: 7,
+                id: Uuid::from_u128(7),
                 code: "PLC".into(),
                 name: "Řídicí jednotka".into(),
             },
@@ -371,8 +372,10 @@ mod tests {
         let defs: Vec<ParamDef> =
             serde_json::from_value(json!([{ "key": "voltage", "type": "number" }, { "key": "note", "type": "text" }]))
                 .unwrap();
-        let out =
-            String::from_utf8(devices_csv(std::slice::from_ref(&d), &[(7, defs.clone())], false).unwrap()).unwrap();
+        let out = String::from_utf8(
+            devices_csv(std::slice::from_ref(&d), &[(Uuid::from_u128(7), defs.clone())], false).unwrap(),
+        )
+        .unwrap();
         let mut lines = out.lines();
         assert!(lines.next().unwrap().ends_with(",param.voltage,param.note"));
         assert!(
@@ -383,7 +386,7 @@ mod tests {
             "{out}"
         );
 
-        let excel = String::from_utf8(devices_csv(&[d], &[(7, defs)], true).unwrap()).unwrap();
+        let excel = String::from_utf8(devices_csv(&[d], &[(Uuid::from_u128(7), defs)], true).unwrap()).unwrap();
         assert!(excel.starts_with("\u{feff}number;type_code;"));
     }
 }

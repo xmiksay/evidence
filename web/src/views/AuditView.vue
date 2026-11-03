@@ -17,7 +17,7 @@ const ENTITIES = [
   { value: 'namespace', label: 'Nastavení' },
 ]
 const entity = ref('')
-const entityId = ref<number | null>(null)
+const entityId = ref('')
 const limit = ref(100)
 const entries = ref<AuditEntry[]>([])
 const loading = ref(false)
@@ -53,11 +53,10 @@ onMounted(load)
     <label class="small muted" for="a-id">ID</label>
     <input
       id="a-id"
-      v-model.number="entityId"
-      type="number"
-      min="1"
+      v-model.trim="entityId"
+      type="text"
       class="id-input"
-      title="Číselné ID jednoho záznamu vybrané entity (např. 42); prázdné = všechny záznamy"
+      title="ID (UUID) jednoho záznamu vybrané entity; prázdné = všechny záznamy"
     />
     <label class="small muted" for="a-limit">Počet</label>
     <select id="a-limit" v-model.number="limit" title="Kolik nejnovějších záznamů auditu zobrazit">
@@ -83,6 +82,6 @@ onMounted(load)
   padding: 10px 12px;
 }
 .id-input {
-  width: 100px;
+  width: 22em;
 }
 </style>

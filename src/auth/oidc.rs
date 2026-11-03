@@ -2,6 +2,7 @@
 //! own identity providers; the redirect URI is shared and the flow is found by its `state`.
 
 use std::time::{Duration, Instant};
+use uuid::Uuid;
 
 use openidconnect::core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata};
 use openidconnect::{
@@ -21,7 +22,7 @@ const META_TTL: Duration = Duration::from_secs(600);
 
 #[derive(Serialize, Deserialize)]
 struct Flow {
-    idp_id: i64,
+    idp_id: Uuid,
     pkce_verifier: String,
     nonce: String,
 }

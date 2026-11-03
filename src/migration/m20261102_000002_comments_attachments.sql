@@ -1,11 +1,11 @@
 -- Comments & attachments of devices ----------------------------------------------
 
 CREATE TABLE comments (
-    id           BIGSERIAL PRIMARY KEY,
-    namespace_id BIGINT NOT NULL REFERENCES namespaces(id) ON DELETE CASCADE,
-    device_id    BIGINT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    id           UUID PRIMARY KEY,
+    namespace_id UUID NOT NULL REFERENCES namespaces(id) ON DELETE CASCADE,
+    device_id    UUID NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
     -- author; NULL for the CLI or a deleted user (`author` keeps the name)
-    user_id      BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    user_id      UUID REFERENCES users(id) ON DELETE SET NULL,
     author       TEXT NOT NULL,
     -- markdown
     body         TEXT NOT NULL,
@@ -15,12 +15,12 @@ CREATE TABLE comments (
 CREATE INDEX comments_device_idx ON comments (device_id, created_at);
 
 CREATE TABLE attachments (
-    id           BIGSERIAL PRIMARY KEY,
-    namespace_id BIGINT NOT NULL REFERENCES namespaces(id) ON DELETE CASCADE,
-    device_id    BIGINT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    id           UUID PRIMARY KEY,
+    namespace_id UUID NOT NULL REFERENCES namespaces(id) ON DELETE CASCADE,
+    device_id    UUID NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
     -- optional: the comment the file was attached to
-    comment_id   BIGINT REFERENCES comments(id) ON DELETE CASCADE,
-    user_id      BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    comment_id   UUID REFERENCES comments(id) ON DELETE CASCADE,
+    user_id      UUID REFERENCES users(id) ON DELETE SET NULL,
     author       TEXT NOT NULL,
     file_name    TEXT NOT NULL,
     content_type TEXT NOT NULL,
