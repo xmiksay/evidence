@@ -36,6 +36,7 @@ async function doLogout() {
           <RouterLink :to="{ name: 'admin-users' }" active-class="active">Uživatelé</RouterLink>
           <RouterLink :to="{ name: 'admin-idps' }" active-class="active">IdP</RouterLink>
           <RouterLink :to="{ name: 'admin-settings' }" active-class="active">Nastavení</RouterLink>
+          <RouterLink :to="{ name: 'admin-backup' }" active-class="active">Záloha</RouterLink>
           <RouterLink :to="{ name: 'audit' }" active-class="active">Audit</RouterLink>
         </template>
       </nav>

@@ -35,8 +35,14 @@ function diff(e: AuditEntry): Row[] {
   return rows.filter((r) => !['updated_at', 'updated_by'].includes(r.key) || e.action !== 'update')
 }
 
-const ACTIONS = { create: 'Vytvoření', update: 'Úprava', delete: 'Smazání' } as const
-const BADGE = { create: 'badge-success', update: 'badge-primary', delete: 'badge-danger' } as const
+const ACTIONS = { create: 'Vytvoření', update: 'Úprava', delete: 'Smazání', backup: 'Záloha', restore: 'Obnova' } as const
+const BADGE = {
+  create: 'badge-success',
+  update: 'badge-primary',
+  delete: 'badge-danger',
+  backup: 'badge-primary',
+  restore: 'badge-warning',
+} as const
 </script>
 
 <template>

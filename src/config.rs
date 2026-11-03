@@ -29,6 +29,10 @@ pub struct ServeArgs {
     /// mdcast server rendering label PDFs, e.g. http://mdcast.services (unset = no PDF export)
     #[arg(long, env = "EVIDENCE_MDCAST_URL")]
     pub mdcast_url: Option<String>,
+    /// Maximum size of a backup uploaded for restore through the web UI, in MiB (larger
+    /// backups can be restored with `evidence ns import`)
+    #[arg(long, env = "EVIDENCE_MAX_RESTORE_MB", default_value_t = 2048)]
+    pub max_restore_mb: u64,
     /// Bearer token of the mdcast server
     #[arg(long, env = "EVIDENCE_MDCAST_TOKEN", hide_env_values = true)]
     pub mdcast_token: Option<String>,

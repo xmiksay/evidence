@@ -156,6 +156,8 @@ pub struct Ns {
     pub role: String,
     /// `false` for read-only tokens.
     pub can_write: bool,
+    /// Authenticated by a personal access token (not a browser session).
+    pub via_token: bool,
 }
 
 impl Ns {
@@ -165,6 +167,16 @@ impl Ns {
 
     pub fn admin(&self) -> AppResult<()> {
         self.at_least("admin")
+    }
+
+    /// Admin signed in through the browser; personal access tokens are refused (backup, restore).
+    pub fn session_admin(&self) -> AppResult<()> {
+        if self.via_token {
+            return Err(AppError::Forbidden(
+                "jen po přihlášení v prohlížeči, ne přístupovým tokenem".into(),
+            ));
+        }
+        self.admin()
     }
 
     /// Any user of the namespace, but not a read-only token (comments, attachments).
@@ -199,6 +211,7 @@ impl Ns {
         Ok(Some(Self {
             role: t.user.role.clone(),
             can_write: t.token.scope == pat::SCOPE_WRITE,
+            via_token: true,
             ctx: Ctx {
                 db: state.db.clone(),
                 ns: t.namespace,
@@ -221,6 +234,7 @@ impl FromRequestParts<AppState> for Ns {
         Ok(Self {
             role: cur.user.role.clone(),
             can_write: true,
+            via_token: false,
             ctx: Ctx {
                 db: state.db.clone(),
                 ns: cur.namespace,

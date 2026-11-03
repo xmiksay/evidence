@@ -35,6 +35,7 @@ export const router = createRouter({
         { path: 'admin/users', name: 'admin-users', component: () => import('./views/AdminUsers.vue'), meta: { title: 'Uživatelé', role: 'admin' } },
         { path: 'admin/idps', name: 'admin-idps', component: () => import('./views/AdminIdps.vue'), meta: { title: 'Poskytovatelé identity', role: 'admin' } },
         { path: 'admin/settings', name: 'admin-settings', component: () => import('./views/AdminSettings.vue'), meta: { title: 'Nastavení', role: 'admin' } },
+        { path: 'admin/backup', name: 'admin-backup', component: () => import('./views/AdminBackup.vue'), meta: { title: 'Záloha', role: 'admin' } },
         { path: 'audit', name: 'audit', component: () => import('./views/AuditView.vue'), meta: { title: 'Audit', role: 'admin' } },
         { path: 'account', name: 'account', component: () => import('./views/AccountView.vue'), meta: { title: 'Můj účet' } },
       ],

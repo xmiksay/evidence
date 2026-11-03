@@ -312,11 +312,11 @@ Deleting a device deletes its comments and attachments (S3 objects best effort, 
 
 ## Audit
 
-`AuditEntry`: `{ id, entity, entity_id, action: "create"|"update"|"delete", actor, before, after, at }`
+`AuditEntry`: `{ id, entity, entity_id, action: "create"|"update"|"delete"|"backup"|"restore", actor, before, after, at }`
 
 `entity` is one of `device`, `comment`, `attachment`, `device_type`, `counter`, `customer`, `tag`, `template`,
 `user`, `idp`,
-`namespace` (settings). `actor` is the username, or `cli:<os user>` for CLI changes.
+`namespace` (settings, `backup`, `restore`). `actor` is the username, or `cli:<os user>` for CLI changes.
 
 `GET /api/audit?entity=device&entity_id=&limit=100` (admin).
 
@@ -335,3 +335,8 @@ Deleting a device deletes its comments and attachments (S3 objects best effort, 
   `client_secret` (write-only; omitted/null keeps the stored one).
   Redirect URI to register at the IdP: `{namespace origin}/api/auth/oidc/callback` (its own
   domain, or the default public URL).
+- Backup & restore (admin, **browser session only**, tokens get `403`), see [BACKUP.md](BACKUP.md):
+  `GET /api/admin/backup?with_audit=` → `application/zip`;
+  `POST /api/admin/restore?dry_run=false` (multipart `file`; without `dry_run=false` only checks) → `RestoreReport`
+  `{ dry_run, source, restore, replace, problems, warnings, restored }`. The restore **replaces**
+  the namespace's data and keeps users, settings and the audit log.

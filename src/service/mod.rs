@@ -2,6 +2,7 @@
 
 pub mod attachments;
 pub mod audit;
+pub mod backup;
 pub mod comments;
 pub mod counters;
 pub mod customers;
